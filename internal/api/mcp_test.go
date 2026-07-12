@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 
@@ -90,8 +91,11 @@ func TestMCPInitialize(t *testing.T) {
 	if info["name"] != "ondaire" || info["version"] != "test-1" {
 		t.Errorf("serverInfo = %v", info)
 	}
-	if res["instructions"] == "" {
-		t.Error("no instructions advertised")
+	instructions, _ := res["instructions"].(string)
+	for _, want := range []string{"ROOM", "PLAYER", "follow", "assign_player"} {
+		if !strings.Contains(instructions, want) {
+			t.Errorf("instructions lack %q", want)
+		}
 	}
 }
 
@@ -111,7 +115,7 @@ func TestMCPToolsList(t *testing.T) {
 		"get_status", "get_cluster", "get_playback_statuses", "search_media",
 		"get_queue", "get_group_settings", "play", "enqueue", "queue_remove",
 		"queue_play_now", "seek", "next", "pause", "resume", "stop",
-		"set_volume", "follow", "unfollow",
+		"set_volume", "follow", "unfollow", "assign_player",
 	} {
 		if !have[want] {
 			t.Errorf("tools/list missing %q (have %v)", want, have)
@@ -170,6 +174,58 @@ func TestMCPPlayGroupError(t *testing.T) {
 	}
 }
 
+func TestMCPUnknownPlayer(t *testing.T) {
+	cfg, _, fg := baseConfig(id.New())
+	_, ts := testServer(t, cfg)
+
+	isErr, text, _ := mcpCallTool(t, ts, "play", map[string]any{"player": "attic", "uri": "x.flac"})
+	if !isErr || !strings.Contains(text, "unknown_player") {
+		t.Errorf("want unknown_player tool error, got isErr=%v text=%q", isErr, text)
+	}
+	if fg.playURI != "" {
+		t.Errorf("play reached the engine: %q", fg.playURI)
+	}
+}
+
+// TestMCPRemotePlayer proves one endpoint controls other players: node1's /mcp
+// targets node2 by name and the call rides the one-hop node proxy (§9.3).
+func TestMCPRemotePlayer(t *testing.T) {
+	id1, id2 := id.New(), id.New()
+
+	fc2 := newFakeCluster(id2)
+	_, ts2 := startNode(t, id2, "kitchen", fc2)
+	port2 := portOf(t, ts2)
+
+	fc1 := newFakeCluster(id1)
+	fc1.setSnapshot(contracts.Snapshot{Nodes: []contracts.NodeView{
+		{ID: id2, Name: "kitchen", Alive: true, HTTPPort: port2},
+	}})
+	fc1.dial[id2] = []netip.Addr{netip.MustParseAddr("127.0.0.1")}
+	_, ts1 := startNode(t, id1, "office", fc1)
+
+	// Read node2's library through node1's /mcp.
+	isErr, text, sc := mcpCallTool(t, ts1, "search_media", map[string]any{"player": "kitchen"})
+	if isErr {
+		t.Fatalf("remote search_media errored: %s", text)
+	}
+	files, _ := sc["files"].([]any)
+	if len(files) != 1 {
+		t.Fatalf("files = %v", sc["files"])
+	}
+	if f, _ := files[0].(map[string]any); f["path"] != "kitchen.flac" {
+		t.Errorf("file = %v", files[0])
+	}
+
+	// Remote status reports node2's identity.
+	isErr, text, sc = mcpCallTool(t, ts1, "get_status", map[string]any{"player": id2.String()})
+	if isErr {
+		t.Fatalf("remote get_status errored: %s", text)
+	}
+	if sc["id"] != id2.String() {
+		t.Errorf("remote status id = %v", sc["id"])
+	}
+}
+
 func TestMCPSetVolume(t *testing.T) {
 	cfg, fc, _ := baseConfig(id.New())
 	nc := &fakeNodeConfig{}
@@ -192,13 +248,61 @@ func TestMCPSetVolume(t *testing.T) {
 		t.Errorf("sink gains = %v", sink.gains)
 	}
 
-	// Out of range is rejected before persist/replicate/apply.
+	// Out of range is rejected by the same handler validation as the web UI.
 	isErr, text, _ = mcpCallTool(t, ts, "set_volume", map[string]any{"volume": 1.5})
 	if !isErr || !strings.Contains(text, "bad_volume") {
 		t.Errorf("want bad_volume tool error, got isErr=%v text=%q", isErr, text)
 	}
 	if len(nc.vols) != 1 {
 		t.Errorf("out-of-range volume persisted: %v", nc.vols)
+	}
+}
+
+// TestMCPSetVolumePlaybackNode routes a wireless speaker's volume through the
+// master-side playback patch (D56/D59), like the web UI slider.
+func TestMCPSetVolumePlaybackNode(t *testing.T) {
+	self, speaker := id.New(), id.New()
+	cfg, fc, _ := baseConfig(self)
+	fc.setSnapshot(contracts.Snapshot{Nodes: []contracts.NodeView{
+		{ID: speaker, Name: "bathroom", Alive: true, PlaybackNode: true},
+	}})
+	_, ts := testServer(t, cfg)
+
+	isErr, text, _ := mcpCallTool(t, ts, "set_volume", map[string]any{"player": "bathroom", "volume": 0.3})
+	if isErr {
+		t.Fatalf("set_volume errored: %s", text)
+	}
+	if len(fc.patched) != 1 || fc.patched[0] != speaker {
+		t.Errorf("patched = %v", fc.patched)
+	}
+}
+
+func TestMCPAssignPlayer(t *testing.T) {
+	self, speaker := id.New(), id.New()
+	cfg, fc, _ := baseConfig(self)
+	fc.setSnapshot(contracts.Snapshot{Nodes: []contracts.NodeView{
+		{ID: speaker, Name: "bathroom", Alive: true, PlaybackNode: true},
+		{ID: self, Name: "office", Alive: true},
+	}})
+	_, ts := testServer(t, cfg)
+
+	isErr, text, sc := mcpCallTool(t, ts, "assign_player", map[string]any{"player": "bathroom", "room": "office"})
+	if isErr {
+		t.Fatalf("assign_player errored: %s", text)
+	}
+	if sc["status"] != "ok" {
+		t.Errorf("result = %v", sc)
+	}
+	if len(fc.assigned) != 1 || fc.assigned[0] != [2]id.ID{speaker, self} {
+		t.Errorf("assigned = %v", fc.assigned)
+	}
+
+	// Omitting room detaches (unassign → idle).
+	if isErr, text, _ := mcpCallTool(t, ts, "assign_player", map[string]any{"player": "bathroom"}); isErr {
+		t.Fatalf("unassign errored: %s", text)
+	}
+	if len(fc.assigned) != 2 || fc.assigned[1] != [2]id.ID{speaker, id.Zero} {
+		t.Errorf("assigned = %v", fc.assigned)
 	}
 }
 
@@ -253,18 +357,29 @@ func TestMCPQueueAndTransport(t *testing.T) {
 }
 
 func TestMCPFollow(t *testing.T) {
-	cfg, _, fg := baseConfig(id.New())
+	cfg, fc, fg := baseConfig(id.New())
+	master := id.New()
+	fc.setSnapshot(contracts.Snapshot{Nodes: []contracts.NodeView{
+		{ID: master, Name: "livingroom", Alive: true},
+	}})
 	_, ts := testServer(t, cfg)
 
-	target := id.New()
-	if isErr, text, _ := mcpCallTool(t, ts, "follow", map[string]any{"target": target.String()}); isErr {
+	// Join by the room master's name.
+	if isErr, text, _ := mcpCallTool(t, ts, "follow", map[string]any{"room": "livingroom"}); isErr {
 		t.Fatalf("follow errored: %s", text)
 	}
-	if fg.followTarget != target {
+	if fg.followTarget != master {
 		t.Errorf("followTarget = %v", fg.followTarget)
 	}
 
-	if isErr, text, _ := mcpCallTool(t, ts, "follow", map[string]any{"target": "nonsense"}); !isErr || !strings.Contains(text, "bad_target") {
-		t.Errorf("want bad_target tool error, got isErr=%v text=%q", isErr, text)
+	if isErr, text, _ := mcpCallTool(t, ts, "follow", map[string]any{"room": "nonsense"}); !isErr || !strings.Contains(text, "unknown_player") {
+		t.Errorf("want unknown_player tool error, got isErr=%v text=%q", isErr, text)
+	}
+	// Missing room is rejected by the input schema; blank room by the handler.
+	if isErr, text, _ := mcpCallTool(t, ts, "follow", map[string]any{}); !isErr || !strings.Contains(text, "room") {
+		t.Errorf("want missing-room tool error, got isErr=%v text=%q", isErr, text)
+	}
+	if isErr, text, _ := mcpCallTool(t, ts, "follow", map[string]any{"room": " "}); !isErr || !strings.Contains(text, "room is required") {
+		t.Errorf("want room-required tool error, got isErr=%v text=%q", isErr, text)
 	}
 }

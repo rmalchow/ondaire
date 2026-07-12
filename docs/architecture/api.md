@@ -55,22 +55,26 @@ the rest of the API: LAN-open, no auth. Point any MCP client at
 claude mcp add --transport http ondaire http://node1:8080/mcp
 ```
 
-Tools (each delegates to the same engine/cluster methods as the corresponding
-REST handler; errors carry the same machine codes, e.g. `not_master`):
+Like the web UI, **one endpoint controls every node**: each tool takes an
+optional `player` (a node id or unique name, default = the serving node) and is
+executed as the equivalent REST request through the node's own router — a remote
+`player` rides the one-hop [node proxy](#node-proxy) with the same address
+selection and failover. Validation, master-only rules, audit logging, and
+machine error codes (`not_master`, `bad_path`, …) are therefore identical to the
+SPA's. The server's instructions teach agents the room/player vocabulary
+(room = group, its id = the master's id; player = node) and the two core
+recipes: play in a room (target its master) and move a player between rooms.
 
 | Tool | Maps to |
 |---|---|
-| `get_status`, `get_cluster`, `get_playback_statuses` | `GET /api/status`, `/api/cluster`, `/api/playback/statuses` |
-| `search_media` | `GET /api/media?q=` |
+| `get_status`, `get_cluster`, `get_playback_statuses` | `GET …/status`, `/api/cluster`, `…/playback/statuses` |
+| `search_media` | `GET …/media?q=` |
 | `get_queue`, `enqueue`, `queue_remove`, `queue_play_now` | the queue routes |
 | `play`, `pause`, `resume`, `stop`, `next`, `seek` | the transport routes (master only) |
-| `get_group_settings` | `GET /api/group/settings` |
-| `set_volume` | `PATCH /api/node {volume}` (this node) |
-| `follow`, `unfollow` | `POST /api/follow`, `/api/unfollow` (this node) |
-
-The tools act on **the node serving `/mcp`** (there is no MCP equivalent of the
-one-hop node proxy); an agent discovers the other nodes via `get_cluster` and
-talks to their `/mcp` directly.
+| `get_group_settings` | `GET …/group/settings` |
+| `set_volume` | `PATCH …/node {volume}`; for a `playbackNode` speaker, `POST /api/playback/patch` (master-side, like the UI slider) |
+| `follow`, `unfollow` | `POST …/follow`, `…/unfollow` (`follow` accepts the room/master by id or name) |
+| `assign_player` | `POST /api/playback/assign` — move a wire-driven playback speaker into/out of a room |
 
 ## Web UI (Svelte SPA)
 

@@ -177,9 +177,16 @@ func (s *Server) newMCPServer() *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "enqueue",
-		Description: "Append media files to the end of a room's play queue (paths from search_media on the room's master, or file: URIs). Target the master. A fresh idle queue auto-plays.",
+		Description: "Append media files to the end of a room's play queue (paths from search_media on the room's master, or file: URIs). Target the master. A fresh idle queue auto-plays. Pass uris (a list) or uri (a single item).",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpEnqueueIn) (*mcp.CallToolResult, any, error) {
-		return s.mcpREST(ctx, in.Player, http.MethodPost, "/queue", nil, QueueAddReq{URIs: in.URIs}, "", "enqueue")
+		uris := in.URIs
+		if strings.TrimSpace(in.URI) != "" {
+			uris = append(uris, in.URI)
+		}
+		if len(uris) == 0 {
+			return nil, nil, fmt.Errorf("bad_request: pass uris (a list of items) or uri (a single item)")
+		}
+		return s.mcpREST(ctx, in.Player, http.MethodPost, "/queue", nil, QueueAddReq{URIs: uris}, "", "enqueue")
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
@@ -441,7 +448,10 @@ type mcpPlayIn struct {
 
 type mcpEnqueueIn struct {
 	Player string   `json:"player,omitempty" jsonschema:"the room's MASTER player: id or unique name; omit for this player"`
-	URIs   []string `json:"uris" jsonschema:"media to append, in order: paths from search_media on the master, or file:<path> URIs"`
+	URIs   []string `json:"uris,omitempty" jsonschema:"media to append, in order: paths from search_media on the master, or file:<path> URIs"`
+	// URI is a single-item alias: play takes {uri}, so agents habitually send
+	// {uri} here too — accept it instead of failing schema validation.
+	URI string `json:"uri,omitempty" jsonschema:"a single item to append; shorthand for uris=[item]"`
 }
 
 type mcpQueueRefIn struct {

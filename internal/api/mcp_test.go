@@ -306,6 +306,31 @@ func TestMCPAssignPlayer(t *testing.T) {
 	}
 }
 
+// TestMCPEnqueue covers both argument shapes: uris (canonical list) and uri
+// (the singular alias agents habitually send because play takes {uri}).
+func TestMCPEnqueue(t *testing.T) {
+	cfg, _, fg := baseConfig(id.New())
+	_, ts := testServer(t, cfg)
+
+	if isErr, text, _ := mcpCallTool(t, ts, "enqueue", map[string]any{"uris": []string{"a.flac", "b.flac"}}); isErr {
+		t.Fatalf("enqueue errored: %s", text)
+	}
+	if len(fg.enqueueURIs) != 2 || fg.enqueueURIs[0] != "file:a.flac" {
+		t.Errorf("enqueueURIs = %v", fg.enqueueURIs)
+	}
+
+	if isErr, text, _ := mcpCallTool(t, ts, "enqueue", map[string]any{"uri": "Ane Brun/song.mp3"}); isErr {
+		t.Fatalf("singular-uri enqueue errored: %s", text)
+	}
+	if len(fg.enqueueURIs) != 1 || fg.enqueueURIs[0] != "file:Ane Brun/song.mp3" {
+		t.Errorf("enqueueURIs = %v", fg.enqueueURIs)
+	}
+
+	if isErr, text, _ := mcpCallTool(t, ts, "enqueue", map[string]any{}); !isErr || !strings.Contains(text, "bad_request") {
+		t.Errorf("want bad_request tool error, got isErr=%v text=%q", isErr, text)
+	}
+}
+
 func TestMCPSearchMedia(t *testing.T) {
 	cfg, _, _ := baseConfig(id.New())
 	fm := &fakeMedia{files: []MediaFile{{Path: "a/b.flac", Name: "b.flac", Artist: "X"}}}

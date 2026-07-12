@@ -43,6 +43,35 @@ E.g. `GET http://node1:8080/api/<aliceId>/media` lists alice's media via node1. 
 hop only**: proxied requests carry `X-Ondaire-Proxied: 1` and a request with that header
 is never re-proxied. This is what lets any node's UI control and browse the whole cluster.
 
+## MCP
+
+`/mcp` — an MCP server ([Model Context Protocol](https://modelcontextprotocol.io),
+Streamable HTTP transport, stateless, JSON responses) exposing the same reads and
+mutations as the REST routes, as tools an LLM agent can call. Same trust model as
+the rest of the API: LAN-open, no auth. Point any MCP client at
+`http://<node>:<httpPort>/mcp`; e.g. for Claude Code:
+
+```sh
+claude mcp add --transport http ondaire http://node1:8080/mcp
+```
+
+Tools (each delegates to the same engine/cluster methods as the corresponding
+REST handler; errors carry the same machine codes, e.g. `not_master`):
+
+| Tool | Maps to |
+|---|---|
+| `get_status`, `get_cluster`, `get_playback_statuses` | `GET /api/status`, `/api/cluster`, `/api/playback/statuses` |
+| `search_media` | `GET /api/media?q=` |
+| `get_queue`, `enqueue`, `queue_remove`, `queue_play_now` | the queue routes |
+| `play`, `pause`, `resume`, `stop`, `next`, `seek` | the transport routes (master only) |
+| `get_group_settings` | `GET /api/group/settings` |
+| `set_volume` | `PATCH /api/node {volume}` (this node) |
+| `follow`, `unfollow` | `POST /api/follow`, `/api/unfollow` (this node) |
+
+The tools act on **the node serving `/mcp`** (there is no MCP equivalent of the
+one-hop node proxy); an agent discovers the other nodes via `get_cluster` and
+talks to their `/mcp` directly.
+
 ## Web UI (Svelte SPA)
 
 Svelte 5 + Vite, plain JavaScript, no component library, minimal hand-written CSS. Built

@@ -874,6 +874,7 @@ func runCombined(ctx context.Context, opt options, cfg *config.Config, base *slo
 		},
 		Listener: httpLn,
 		DistFS:   distFS,
+		Version:  version,
 		Log:      base,
 	}
 	if ph != nil {

@@ -29,6 +29,12 @@ func auditAttrs(c echo.Context, verb string) []any {
 // handleStatus reports this node's identity, role, group, and live sink/clock/
 // source stats (§9.1, D19).
 func (s *Server) handleStatus(c echo.Context) error {
+	return c.JSON(http.StatusOK, s.statusResp())
+}
+
+// statusResp assembles the GET /api/status envelope; shared with the MCP
+// get_status tool so both surfaces report the identical shape.
+func (s *Server) statusResp() StatusResp {
 	self := s.cfg.Cluster.Self()
 	snap := s.cfg.Cluster.Snapshot()
 
@@ -49,7 +55,7 @@ func (s *Server) handleStatus(c echo.Context) error {
 		stats = s.cfg.Stats()
 	}
 
-	resp := StatusResp{
+	return StatusResp{
 		ID:      self.String(),
 		Name:    name,
 		Role:    role,
@@ -59,7 +65,6 @@ func (s *Server) handleStatus(c echo.Context) error {
 		Clock:   stats.Clock,
 		Source:  stats.Source,
 	}
-	return c.JSON(http.StatusOK, resp)
 }
 
 // roleAndGroup derives this node's role ("master"/"follower"/"solo") and group

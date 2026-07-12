@@ -1,5 +1,6 @@
 // Package api is the Echo HTTP server: REST routes (§9.1), WebSocket pushes
-// (§9.2), the node proxy (§9.3), and SPA serving from the web/dist embed (§10).
+// (§9.2), the node proxy (§9.3), the MCP tool server at /mcp (mcp.go), and SPA
+// serving from the web/dist embed (§10).
 // It is thin: every route reads the cluster snapshot (piece C) or delegates a
 // mutation to the cluster setters (C) or the group engine (H). The API holds no
 // domain state of its own beyond the WebSocket hub and the embedded SPA.
@@ -42,6 +43,7 @@ type Config struct {
 	Ports         PortsResp    // actually-bound ports (§2), surfaced by /api/status
 	Listener      net.Listener // HTTP listener from netx.BindTCP (K owns binding)
 	DistFS        fs.FS        // SPA build FS = web.DistFS (D15)
+	Version       string       // build version, advertised by the MCP server; "" ok
 	Log           *slog.Logger
 }
 
@@ -116,6 +118,10 @@ func New(cfg Config) *Server {
 	g.POST("/calibrate/start", s.handleCalibrateStart)
 	g.POST("/calibrate/stop", s.handleCalibrateStop)
 	g.GET("/ws", s.handleWS)
+
+	// MCP: the agent control surface at /mcp (Streamable HTTP) — the same reads
+	// and mutations as the REST routes, exposed as MCP tools (mcp.go).
+	s.initMCP(e)
 
 	// SPA: everything not under /api. Registered on the root Echo, last.
 	s.initSPA()

@@ -49,7 +49,7 @@ TAS5805M/5825M, 3 = MA12070P).
 | `esp32s3-amped-plus` | Sonocotta Amped-ESP32-S3-Plus | PCM5122 + TPA3110 | 1 | tested |
 | `esp32s3-hifi` | Sonocotta HiFi-ESP32-S3 | PCM5100A (line-out) | 0 | untested |
 | `esp32s3-hifi-plus` | Sonocotta HiFi-ESP32-Plus | PCM5122 (line-out) | 1 | untested |
-| `esp32s3-amped` | Sonocotta Amped-ESP32-S3 | PCM5100A + TPA3110 | 0 | untested |
+| `esp32s3-amped` | Sonocotta Amped-ESP32-S3 | PCM5100A + TPA3110 | 0 | tested |
 | `esp32s3-loud` | Sonocotta Loud-ESP32-S3 | 2× MAX98357A | 0 | untested |
 | `esp32s3-loud-plus` | Sonocotta Loud-ESP32-Plus | MA12070P | 3 | untested |
 | `esp32s3-louder` | Sonocotta Louder-ESP32-S3 / Mini | TAS5805M | 2 | untested |

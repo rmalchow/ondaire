@@ -100,7 +100,8 @@ they are not products.
 | ESP32-S3-DevKitC-1-N16R8 | ESP32-S3 | 8 MB | UART **+** native JTAG | no | 35–37 (octal PSRAM) | [ ] |
 | Waveshare ESP32-S3-Zero | ESP32-S3 | 2 MB | native USB-Serial-JTAG | no | — | [ ] |
 | Sonocotta Amped-ESP32-S3-Plus (rev C) | ESP32-S3 | 8 MB (octal) | native USB-Serial-JTAG | no | 26–37 (flash + octal PSRAM) | [x] tested |
-| Sonocotta audio-dock family — HiFi / HiFi-Plus / Amped / Loud / Loud-Plus / Louder / Louder-Plus | ESP32-S3 | 8 MB (octal) | native USB-Serial-JTAG | no | 26–37 (flash + octal PSRAM) | [ ] **untested** |
+| Sonocotta Amped-ESP32-S3 | ESP32-S3 | 8 MB (octal) | native USB-Serial-JTAG | no | 26–37 (flash + octal PSRAM) | [x] tested |
+| Sonocotta audio-dock family — HiFi / HiFi-Plus / Loud / Loud-Plus / Louder / Louder-Plus | ESP32-S3 | 8 MB (octal) | native USB-Serial-JTAG | no | 26–37 (flash + octal PSRAM) | [ ] **untested** |
 | ESP32-DevKitC (WROVER) | ESP32 (classic) | 8 MB | CP2102 UART → `ttyUSB` | **yes** | 16, 17 (PSRAM) | [ ] |
 | Generic / bring-your-own-pins (PSRAM) | S3 / WROVER | required | varies | varies | — | [ ] |
 
@@ -111,9 +112,11 @@ profiles `esp32s3-supermini` / `esp32s3-zero`), and a **Sonocotta
 Amped-ESP32-S3-Plus** rev C (8 MB flash + 8 MB octal PSRAM, integrated PCM5122 DAC +
 TPA3110 amp — profile `esp32s3-amped-plus`, drives speakers directly; see
 [`esp32/devices/amped-esp32-s3-plus.md`](../../esp32/devices/amped-esp32-s3-plus.md)).
-The rest of the Sonocotta audio-dock family (HiFi / HiFi-Plus / Amped / Loud /
-Loud-Plus / Louder / Louder-Plus, profiles `esp32s3-{hifi,hifi-plus,amped,loud,
-loud-plus,louder,louder-plus}`) ships as **untested** board profiles — pin-map
+The **Amped-ESP32-S3** (non-Plus, profile `esp32s3-amped`, PCM5100A + TPA3110) is
+also bench-verified and **tested**. The rest of the Sonocotta audio-dock family
+(HiFi / HiFi-Plus / Loud / Loud-Plus / Louder / Louder-Plus, profiles
+`esp32s3-{hifi,hifi-plus,loud,loud-plus,louder,louder-plus}`) ships as
+**untested** board profiles — pin-map
 correct from the vendor schematics/ESPHome, compiled + flashable, but not yet
 bench-verified; the web flasher badges them and their DAC drivers (`tas58xx.c`,
 `ma12070p.c`) are new. See

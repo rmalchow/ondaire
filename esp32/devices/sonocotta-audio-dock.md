@@ -10,11 +10,12 @@ re-provisionable over USB after flashing, so a wrong default is recoverable.
 The [`Amped-ESP32-S3-Plus`](amped-esp32-s3-plus.md) has its own sheet (it was the
 first of the family supported). This sheet covers the rest.
 
-> **Testing status.** Only the Amped-ESP32-S3-Plus and the generic S3 dev boards
-> have been verified on real hardware. **Every board on this sheet is UNTESTED** —
-> the firmware profiles are built pin-map-correct from Sonocotta's published
-> schematics and ESPHome configs (`github.com/sonocotta/esp32-audio-dock`) but
-> have not been bench-checked. The web flasher badges them **“Untested”** and
+> **Testing status.** The Amped-ESP32-S3-Plus, the **Amped-ESP32-S3** (see
+> [below](#amped-esp32-s3)), and the generic S3 dev boards have been verified on
+> real hardware and are **tested**. **Every other board on this sheet is
+> UNTESTED** — those firmware profiles are built pin-map-correct from Sonocotta's
+> published schematics and ESPHome configs (`github.com/sonocotta/esp32-audio-dock`)
+> but have not been bench-checked. The web flasher badges them **“Untested”** and
 > warns on selection. If you have one and it works (or needs a pin fix), please
 > report back so the profile can be promoted to tested.
 
@@ -70,7 +71,7 @@ Line-out only, no amp, but a DSP-capable DAC. Profile `esp32s3-hifi-plus`
 ![Sonocotta Amped-ESP32-S3 board](amped-esp32.jpg)
 
 All-in-one with a simple DAC + amp. Profile `esp32s3-amped`
-(`boards/board_esp32s3_amped.h`).
+(`boards/board_esp32s3_amped.h`). **Tested** on real hardware.
 
 - **DAC:** TI **PCM5100A** (hardware-strapped, MCLK-less, `dac=0`).
 - **Amp:** TI **TPA3110/3128**, 2×25 W. Un-muted by **AMP_EN=GPIO17** (driven

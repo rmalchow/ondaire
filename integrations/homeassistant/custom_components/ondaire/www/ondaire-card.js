@@ -208,7 +208,8 @@ const STYLE = `
   .al-seg button + button { border-left: 1px solid var(--divider-color); }
   .al-seg button.on { background: var(--ondaire-accent); color: #1c1304; font-weight: 500; }
   .al-time { display: flex; align-items: center; gap: 6px; }
-  .al-time select, .al-select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color, var(--secondary-background-color)); color: var(--primary-text-color); cursor: pointer; }
+  .al-time select, .al-select, .al-dt { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color, var(--secondary-background-color)); color: var(--primary-text-color); cursor: pointer; }
+  .al-dt { width: fit-content; color-scheme: light dark; }
   .al-select { width: 100%; }
   /* custom checkbox: matches the day toggles' accent-fill idiom */
   .al-chk { display: inline-flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 0.9em; color: var(--primary-text-color); cursor: pointer; user-select: none; }
@@ -1148,6 +1149,8 @@ class OndaireCard extends HTMLElement {
     const alarm = {
       id: a.id,
       enabled: a.enabled,
+      date: a.date || "",
+      tz: a.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "",
       days: a.days,
       hour: a.hour,
       min: a.min,
@@ -1204,13 +1207,26 @@ class OndaireCard extends HTMLElement {
     if (this._tab === "alarms" && !A.editing) this._renderActiveTab();
   }
 
+  _oneOffDefault() {
+    const p2 = (n) => String(n).padStart(2, "0");
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    d.setMinutes(0, 0, 0);
+    return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`;
+  }
+
   _startAlarmEdit(a) {
     const days = [false, false, false, false, false, false, false];
     if (a && Array.isArray(a.days)) a.days.forEach((v, i) => (days[i] = !!v));
+    const p2 = (n) => String(n).padStart(2, "0");
+    const onceDT = a?.date
+      ? `${a.date}T${p2(a.hour || 0)}:${p2(a.min || 0)}`
+      : this._oneOffDefault();
     this._alarms.editing = a
       ? {
           id: a.id,
           enabled: !!a.enabled,
+          scheduleMode: a.date ? "once" : "weekly",
+          onceDT,
           days,
           hour: a.hour || 0,
           min: a.min || 0,
@@ -1226,6 +1242,8 @@ class OndaireCard extends HTMLElement {
       : {
           id: "",
           enabled: true,
+          scheduleMode: "weekly",
+          onceDT,
           days,
           hour: 7,
           min: 0,
@@ -1329,20 +1347,35 @@ class OndaireCard extends HTMLElement {
         </div>
 
         <div class="al-field">
-          <span class="al-lbl">Repeat</span>
-          <div class="al-days">${DAY_DEFS.map(
-            ([i, lbl]) => `<button class="al-day ${d.days[i] ? "on" : ""}" data-al-day="${i}">${lbl}</button>`,
-          ).join("")}</div>
-        </div>
-
-        <div class="al-field">
-          <span class="al-lbl">Time</span>
-          <div class="al-time">
-            <select data-al-hour>${hours.map((h) => `<option value="${h}" ${h === d.hour ? "selected" : ""}>${p2(h)}</option>`).join("")}</select>
-            <span>:</span>
-            <select data-al-min>${mins.map((m) => `<option value="${m}" ${m === d.min ? "selected" : ""}>${p2(m)}</option>`).join("")}</select>
+          <span class="al-lbl">Schedule</span>
+          <div class="al-seg" data-al-schedseg>
+            <button class="${d.scheduleMode === "weekly" ? "on" : ""}" data-al-schedmode="weekly">Repeat weekly</button>
+            <button class="${d.scheduleMode === "once" ? "on" : ""}" data-al-schedmode="once">One-off</button>
           </div>
         </div>
+
+        ${
+          d.scheduleMode === "once"
+            ? `<div class="al-field">
+                 <span class="al-lbl">When</span>
+                 <input class="al-dt" type="datetime-local" value="${esc(d.onceDT)}" data-al-once>
+                 <span class="al-chosen">Plays once, then removes itself.</span>
+               </div>`
+            : `<div class="al-field">
+                 <span class="al-lbl">Repeat</span>
+                 <div class="al-days">${DAY_DEFS.map(
+                   ([i, lbl]) => `<button class="al-day ${d.days[i] ? "on" : ""}" data-al-day="${i}">${lbl}</button>`,
+                 ).join("")}</div>
+               </div>
+               <div class="al-field">
+                 <span class="al-lbl">Time</span>
+                 <div class="al-time">
+                   <select data-al-hour>${hours.map((h) => `<option value="${h}" ${h === d.hour ? "selected" : ""}>${p2(h)}</option>`).join("")}</select>
+                   <span>:</span>
+                   <select data-al-min>${mins.map((m) => `<option value="${m}" ${m === d.min ? "selected" : ""}>${p2(m)}</option>`).join("")}</select>
+                 </div>
+               </div>`
+        }
 
         <div class="al-field">
           <span class="al-lbl">Media</span>
@@ -1396,6 +1429,13 @@ class OndaireCard extends HTMLElement {
       d.enabled = !d.enabled;
       rerender();
     });
+    el.querySelectorAll("[data-al-schedmode]").forEach((b) =>
+      b.addEventListener("click", () => {
+        d.scheduleMode = b.dataset.alSchedmode;
+        rerender();
+      }),
+    );
+    el.querySelector("[data-al-once]")?.addEventListener("change", (e) => (d.onceDT = e.target.value));
     el.querySelectorAll("[data-al-day]").forEach((b) =>
       b.addEventListener("click", () => {
         const i = +b.dataset.alDay;
@@ -1540,12 +1580,28 @@ class OndaireCard extends HTMLElement {
       this._alarms.error = "Choose a stream";
       return void this._renderActiveTab();
     }
+    // Resolve the schedule: one-off contributes a date + parsed time and no day
+    // rule; weekly contributes the day flags + the hour/minute selects.
+    let date = "";
+    let hour = d.hour;
+    let min = d.min;
+    let days = d.days;
+    if (d.scheduleMode === "once") {
+      const [dpart, tpart] = (d.onceDT || "").split("T");
+      const [hh, mm] = (tpart || "0:0").split(":");
+      date = dpart || "";
+      hour = +hh;
+      min = +mm;
+      days = [false, false, false, false, false, false, false];
+    }
     const alarm = {
       id: d.id || undefined,
       enabled: d.enabled,
-      days: d.days,
-      hour: d.hour,
-      min: d.min,
+      date,
+      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+      days,
+      hour,
+      min,
       media:
         d.mediaKind === "stream"
           ? { kind: "stream", streamId: d.streamId }

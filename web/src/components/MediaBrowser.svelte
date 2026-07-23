@@ -53,7 +53,9 @@
   // Flip enabled straight from the list row; the alarm re-rides the snapshot so
   // the row updates when the cluster write replicates back over the WS.
   function toggleAlarm(a) {
-    setAlarm(nodeId, { ...a, enabled: !a.enabled }).catch(() => {});
+    // Re-stamp the browser zone so a legacy alarm without one gets fixed on toggle.
+    const tz = a.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "";
+    setAlarm(nodeId, { ...a, tz, enabled: !a.enabled }).catch(() => {});
   }
   // "next: Fri 16:00" from a unix-seconds timestamp (0 == none).
   const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];

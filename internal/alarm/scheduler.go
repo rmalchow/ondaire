@@ -24,6 +24,9 @@ type Cluster interface {
 	// PatchPlaybackNode sets a playback node's volume master-side (D59); the
 	// control driver pushes it live.
 	PatchPlaybackNode(node id.ID, name *string, volume *float64, delayMs *int, following *id.ID, channel *string) bool
+	// DeleteAlarm soft-deletes an alarm cluster-wide (used to retire a one-off
+	// after it fires).
+	DeleteAlarm(aid id.ID)
 }
 
 // Player is the subset of the group engine the scheduler drives. An alarm fires
@@ -126,7 +129,7 @@ func (s *Scheduler) tick() {
 			continue // already fired this minute
 		}
 		s.fired[a.ID] = minUnix
-		s.fire(snap, a)
+		s.fire(snap, a, now)
 	}
 	s.pruneFired(minUnix)
 }
@@ -142,8 +145,9 @@ func (s *Scheduler) pruneFired(minUnix int64) {
 
 // fire applies the alarm: join speakers, set volume, then play. Each step logs and
 // continues on failure so a partial success (e.g. one unreachable speaker) still
-// starts playback.
-func (s *Scheduler) fire(snap contracts.Snapshot, a contracts.AlarmView) {
+// starts playback. Afterwards, if the alarm has no further execution (a one-off
+// pinned to a now-past date), it deletes itself.
+func (s *Scheduler) fire(snap contracts.Snapshot, a contracts.AlarmView, now time.Time) {
 	s.p.Log.Info("alarm firing", "id", a.ID, "room", a.Room.String(), "label", a.Label, "media", a.Media.Kind)
 	if a.Speakers.Mode == "set" {
 		s.joinSpeakers(snap, a)
@@ -153,6 +157,13 @@ func (s *Scheduler) fire(snap contracts.Snapshot, a contracts.AlarmView) {
 	}
 	if err := s.play(a); err != nil {
 		s.p.Log.Warn("alarm playback failed", "id", a.ID, "err", err)
+	}
+	// No future occurrence (a one-off whose only date has now passed) ⇒ retire it.
+	if NextExecution(a.AlarmSpec, now).IsZero() {
+		if aid, err := id.Parse(a.ID); err == nil {
+			s.p.Log.Info("alarm retired (no next execution)", "id", a.ID)
+			s.p.Cluster.DeleteAlarm(aid)
+		}
 	}
 }
 

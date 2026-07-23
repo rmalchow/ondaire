@@ -28,6 +28,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+	_ "time/tzdata" // embed the IANA tz database so alarm schedules resolve any zone
 
 	"ondaire/internal/alarm"
 	"ondaire/internal/api"

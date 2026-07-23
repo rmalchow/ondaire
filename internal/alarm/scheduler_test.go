@@ -16,6 +16,7 @@ type fakeCluster struct {
 	vols    []float64
 	assigns [][2]id.ID
 	patched []id.ID
+	deleted []id.ID
 }
 
 func (f *fakeCluster) Self() id.ID                  { return f.self }
@@ -29,6 +30,7 @@ func (f *fakeCluster) PatchPlaybackNode(n id.ID, _ *string, _ *float64, _ *int, 
 	f.patched = append(f.patched, n)
 	return true
 }
+func (f *fakeCluster) DeleteAlarm(aid id.ID) { f.deleted = append(f.deleted, aid) }
 
 type fakePlayer struct {
 	played  []string
@@ -103,6 +105,59 @@ func TestSchedulerIgnoresOtherRooms(t *testing.T) {
 	s.tick()
 	if len(fp.played) != 0 {
 		t.Fatalf("must not fire an alarm for another room, got %v", fp.played)
+	}
+}
+
+func TestSchedulerOneOffFiresThenDeletes(t *testing.T) {
+	self := id.New()
+	aid := id.New()
+	fc := &fakeCluster{
+		self: self,
+		snap: contracts.Snapshot{Alarms: []contracts.AlarmView{{
+			ID: aid.String(),
+			AlarmSpec: contracts.AlarmSpec{
+				Room: self, Enabled: true, Date: "2026-07-24", Hour: 16, Min: 0, // one-off: date, no days
+				Media:    contracts.AlarmMedia{Kind: "stream", StreamID: "sid"},
+				Speakers: contracts.AlarmSpeakers{Mode: "asis"},
+				Volume:   contracts.AlarmVolume{Mode: "asis"},
+			},
+		}}},
+	}
+	fp := &fakePlayer{}
+	now := time.Date(2026, 7, 24, 16, 0, 0, 0, time.UTC)
+	s := New(Params{Cluster: fc, Player: fp, Now: func() time.Time { return now }, Log: quietLog()})
+	s.tick()
+	if len(fp.played) != 1 {
+		t.Fatalf("expected the one-off to fire once, got %v", fp.played)
+	}
+	if len(fc.deleted) != 1 || fc.deleted[0] != aid {
+		t.Fatalf("expected the one-off to delete itself, got %v", fc.deleted)
+	}
+}
+
+func TestSchedulerWeeklyIsNotDeleted(t *testing.T) {
+	self := id.New()
+	fc := &fakeCluster{
+		self: self,
+		snap: contracts.Snapshot{Alarms: []contracts.AlarmView{{
+			ID: id.New().String(),
+			AlarmSpec: contracts.AlarmSpec{
+				Room: self, Enabled: true, Days: days(5), Hour: 16, Min: 0,
+				Media:    contracts.AlarmMedia{Kind: "stream", StreamID: "sid"},
+				Speakers: contracts.AlarmSpeakers{Mode: "asis"},
+				Volume:   contracts.AlarmVolume{Mode: "asis"},
+			},
+		}}},
+	}
+	fp := &fakePlayer{}
+	now := time.Date(2026, 7, 24, 16, 0, 0, 0, time.UTC) // Friday
+	s := New(Params{Cluster: fc, Player: fp, Now: func() time.Time { return now }, Log: quietLog()})
+	s.tick()
+	if len(fp.played) != 1 {
+		t.Fatalf("expected weekly alarm to fire, got %v", fp.played)
+	}
+	if len(fc.deleted) != 0 {
+		t.Fatalf("weekly alarm must not delete itself, deleted %v", fc.deleted)
 	}
 }
 

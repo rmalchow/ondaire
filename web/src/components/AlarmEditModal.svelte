@@ -29,6 +29,21 @@
     minuteSteps.includes(Number(min)) ? minuteSteps : [...minuteSteps, Number(min)].sort((a, b) => a - b),
   );
 
+  // Schedule mode: "weekly" (recurring on Days) or "once" (a single date+time,
+  // which the server deletes after it fires). One-off uses a datetime-local input.
+  let scheduleMode = $state(alarm?.date ? "once" : "weekly");
+  let onceDT = $state(initOnce());
+  function pad2(n) {
+    return String(n).padStart(2, "0");
+  }
+  function initOnce() {
+    if (alarm?.date) return `${alarm.date}T${pad2(alarm.hour ?? 0)}:${pad2(alarm.min ?? 0)}`;
+    // Default a new one-off to the top of the next hour.
+    const d = new Date(Date.now() + 60 * 60 * 1000);
+    d.setMinutes(0, 0, 0);
+    return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+  }
+
   let mediaKind = $state(alarm?.media?.kind ?? "stream"); // "stream" | "playlist"
   let streamId = $state(alarm?.media?.streamId ?? "");
   let folder = $state(alarm?.media?.folder ?? "");
@@ -75,7 +90,8 @@
   }
 
   const streamValid = $derived(mediaKind !== "stream" || streamId !== "");
-  const canSave = $derived(streamValid && !busy);
+  const onceValid = $derived(scheduleMode !== "once" || /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(onceDT));
+  const canSave = $derived(streamValid && onceValid && !busy);
 
   function buildMedia() {
     if (mediaKind === "stream") return { kind: "stream", streamId };
@@ -85,14 +101,32 @@
   async function save() {
     if (!canSave) return;
     busy = true;
+    // Resolve the schedule: a one-off contributes a date + time and no weekday
+    // rule; weekly contributes the day flags + the hour/minute selects.
+    let date = "";
+    let h = Number(hour);
+    let m = Number(min);
+    let dayFlags = days;
+    if (scheduleMode === "once") {
+      const [dpart, tpart] = onceDT.split("T");
+      const [hh, mm] = (tpart || "0:0").split(":");
+      date = dpart;
+      h = Number(hh);
+      m = Number(mm);
+      dayFlags = [false, false, false, false, false, false, false];
+    }
     try {
       await setAlarm(room, {
         id: alarm?.id,
         room,
         enabled,
-        days,
-        hour: Number(hour),
-        min: Number(min),
+        date,
+        // Capture the browser's zone so the schedule means local wall-clock time
+        // regardless of the server's timezone.
+        tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+        days: dayFlags,
+        hour: h,
+        min: m,
         media: buildMedia(),
         speakers: speakersMode === "set" ? { mode: "set", nodes: [...speakerNodes] } : { mode: "asis" },
         volume: volumeMode === "set" ? { mode: "set", level: volPct / 100 } : { mode: "asis" },
@@ -148,34 +182,50 @@
       </label>
     </div>
 
-    <!-- schedule: 7 day toggles + time -->
+    <!-- schedule: weekly (day toggles + time) or one-off (date+time picker) -->
     <div class="field">
-      <span class="lbl">Repeat</span>
-      <div class="days">
-        {#each DAY_ORDER as i (i)}
-          <button
-            type="button"
-            class="day"
-            class:on={days[i]}
-            onclick={() => toggleDay(i)}
-            aria-pressed={days[i]}
-          >{DAY_LABEL[i]}</button>
-        {/each}
+      <span class="lbl">Schedule</span>
+      <div class="seg row">
+        <button type="button" class="seg-btn" class:on={scheduleMode === "weekly"} onclick={() => (scheduleMode = "weekly")}>Repeat weekly</button>
+        <button type="button" class="seg-btn" class:on={scheduleMode === "once"} onclick={() => (scheduleMode = "once")}>One-off</button>
       </div>
     </div>
 
-    <div class="field">
-      <span class="lbl">Time</span>
-      <div class="row time">
-        <select class="tsel" bind:value={hour} aria-label="hour">
-          {#each hours as h (h)}<option value={h}>{pad(h)}</option>{/each}
-        </select>
-        <span class="colon">:</span>
-        <select class="tsel" bind:value={min} aria-label="minute">
-          {#each minuteOpts as m (m)}<option value={m}>{pad(m)}</option>{/each}
-        </select>
+    {#if scheduleMode === "weekly"}
+      <div class="field">
+        <span class="lbl">Repeat</span>
+        <div class="days">
+          {#each DAY_ORDER as i (i)}
+            <button
+              type="button"
+              class="day"
+              class:on={days[i]}
+              onclick={() => toggleDay(i)}
+              aria-pressed={days[i]}
+            >{DAY_LABEL[i]}</button>
+          {/each}
+        </div>
       </div>
-    </div>
+
+      <div class="field">
+        <span class="lbl">Time</span>
+        <div class="row time">
+          <select class="tsel" bind:value={hour} aria-label="hour">
+            {#each hours as h (h)}<option value={h}>{pad(h)}</option>{/each}
+          </select>
+          <span class="colon">:</span>
+          <select class="tsel" bind:value={min} aria-label="minute">
+            {#each minuteOpts as m (m)}<option value={m}>{pad(m)}</option>{/each}
+          </select>
+        </div>
+      </div>
+    {:else}
+      <div class="field">
+        <span class="lbl">When</span>
+        <input class="dtsel" type="datetime-local" bind:value={onceDT} aria-label="date and time" />
+        <span class="muted small">Plays once, then removes itself.</span>
+      </div>
+    {/if}
 
     <!-- media -->
     <div class="field">
@@ -406,6 +456,21 @@
   .colon {
     font-weight: 600;
     font-size: 1.1em;
+  }
+  .dtsel {
+    font: inherit;
+    font-variant-numeric: tabular-nums;
+    padding: 6px 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: var(--panel-2);
+    color: var(--fg);
+    cursor: pointer;
+    width: fit-content;
+    color-scheme: light dark;
+  }
+  .dtsel:hover {
+    border-color: var(--accent);
   }
 
   /* segmented toggle */

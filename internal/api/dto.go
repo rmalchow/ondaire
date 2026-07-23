@@ -149,9 +149,15 @@ type StreamPresetDeleteReq struct {
 // "playlist" (media.folder + media.shuffle). speakers.mode / volume.mode are
 // "asis" or "set".
 type AlarmReq struct {
-	ID       string           `json:"id,omitempty"`
-	Room     string           `json:"room"` // 32-hex master/group id
-	Enabled  bool             `json:"enabled"`
+	ID      string `json:"id,omitempty"`
+	Room    string `json:"room"` // 32-hex master/group id
+	Enabled bool   `json:"enabled"`
+	// Date ("2006-01-02", local) pins this to one calendar date — a one-off that
+	// deletes itself after firing. Empty = weekly on Days.
+	Date string `json:"date,omitempty"`
+	// Tz is the IANA zone the schedule is in (e.g. "Europe/Berlin"); the UI sends
+	// the browser's zone. Empty = server-local.
+	Tz       string           `json:"tz,omitempty"`
 	Days     [7]bool          `json:"days"`
 	Hour     int              `json:"hour"`
 	Min      int              `json:"min"`

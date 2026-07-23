@@ -79,9 +79,10 @@ label, next run, media, speakers, volume). set_alarm(room=…, days=…, hour=�
 minute=…, media=stream|playlist, …) creates one (or updates it with id=…): at
 the given days+time the room optionally joins speakers, optionally sets volume,
 then plays a saved stream (stream=<preset id or name>) or a folder of local
-files (media=playlist, folder=…, shuffle=…). An alarm belongs to its room and
-fires only while that room's master player is up. delete_alarm(id=…) removes
-one.`
+files (media=playlist, folder=…, shuffle=…). For a ONE-OFF, pass date=YYYY-MM-DD
+instead of days — it fires once at that date+time and then deletes itself. An
+alarm belongs to its room and fires only while that room's master player is up.
+delete_alarm(id=…) removes one.`
 
 // initMCP builds the tool server and mounts its Streamable HTTP handler at
 // /mcp on the root Echo (all methods — POST carries JSON-RPC; GET/DELETE are
@@ -350,6 +351,8 @@ func (s *Server) newMCPServer() *mcp.Server {
 			ID:      strings.TrimSpace(in.ID),
 			Room:    rid.String(),
 			Enabled: enabled,
+			Date:    strings.TrimSpace(in.Date),
+			Tz:      strings.TrimSpace(in.Tz),
 			Days:    days,
 			Hour:    in.Hour,
 			Min:     in.Minute,
@@ -651,7 +654,9 @@ type mcpAlarmIn struct {
 	ID       string   `json:"id,omitempty" jsonschema:"existing alarm id to update (from list_alarms); omit to create a new alarm"`
 	Room     string   `json:"room" jsonschema:"the room the alarm plays in: room id (= its master's id) or the master's unique name"`
 	Enabled  *bool    `json:"enabled,omitempty" jsonschema:"whether the alarm is active (default true)"`
-	Days     []string `json:"days" jsonschema:"days to fire: weekday names (mon,tue,… ) or the shorthands daily, weekdays, weekends"`
+	Date     string   `json:"date,omitempty" jsonschema:"a one-off: fire once on this local date (YYYY-MM-DD) at hour:minute, then the alarm deletes itself. Omit for a weekly alarm on days."`
+	Tz       string   `json:"tz,omitempty" jsonschema:"IANA timezone the time is in (e.g. Europe/Berlin); omit to use the server's local zone"`
+	Days     []string `json:"days,omitempty" jsonschema:"days to fire (weekly): weekday names (mon,tue,… ) or the shorthands daily, weekdays, weekends. Ignored when date is set."`
 	Hour     int      `json:"hour" jsonschema:"hour of day 0-23, in the local time of the room's master"`
 	Minute   int      `json:"minute" jsonschema:"minute of the hour, 0-59"`
 	Media    string   `json:"media" jsonschema:"what to play: \"stream\" or \"playlist\""`

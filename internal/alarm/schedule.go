@@ -15,23 +15,70 @@ import (
 // dayAbbrev is indexed by time.Weekday (0=Sunday..6=Saturday).
 var dayAbbrev = [7]string{"sun", "mon", "tue", "wed", "thu", "fri", "sat"}
 
-// DueAt reports whether an alarm should fire at wall-clock time t: its weekday is
-// selected and the hour+minute match. Second/nanosecond are ignored — firing is
+// dateLayout is the local calendar-date format one-off alarms store in Date.
+const dateLayout = "2006-01-02"
+
+// dated reports whether the alarm is pinned to a specific calendar date.
+func dated(spec contracts.AlarmSpec) bool {
+	return strings.TrimSpace(spec.Date) != ""
+}
+
+// specLoc resolves the alarm's timezone: its IANA Tz when set and loadable, else
+// fallback (the caller's location — normally server-local). Embedded tzdata means
+// LoadLocation works even on images without a system zoneinfo (see cmd/ondaire).
+func specLoc(spec contracts.AlarmSpec, fallback *time.Location) *time.Location {
+	if tz := strings.TrimSpace(spec.Tz); tz != "" {
+		if loc, err := time.LoadLocation(tz); err == nil {
+			return loc
+		}
+	}
+	return fallback
+}
+
+// DueAt reports whether an alarm should fire at instant t. t is converted into the
+// alarm's own timezone, then the wall-clock hour+minute must match; a date-pinned
+// alarm additionally needs that date, a weekly alarm needs that weekday. Firing is
 // gated to the minute by the caller's dedup.
 func DueAt(spec contracts.AlarmSpec, t time.Time) bool {
-	wd := int(t.Weekday())
-	return spec.Days[wd] && t.Hour() == spec.Hour && t.Minute() == spec.Min
+	lt := t.In(specLoc(spec, t.Location()))
+	if lt.Hour() != spec.Hour || lt.Minute() != spec.Min {
+		return false
+	}
+	if dated(spec) {
+		d, err := time.ParseInLocation(dateLayout, strings.TrimSpace(spec.Date), lt.Location())
+		if err != nil {
+			return false
+		}
+		return d.Year() == lt.Year() && d.YearDay() == lt.YearDay()
+	}
+	return spec.Days[int(lt.Weekday())]
 }
 
 // NextExecution returns the first wall-clock instant strictly after `from` on
-// which the alarm fires, or the zero Time when no day is selected. It scans up to
-// eight days ahead (one full week plus today) in the location of `from`.
+// which the alarm fires, or the zero Time when it never will (no day selected, a
+// past one-off date, or an out-of-range time). It works in the location of `from`.
 func NextExecution(spec contracts.AlarmSpec, from time.Time) time.Time {
-	if !anyDay(spec) || spec.Hour < 0 || spec.Hour > 23 || spec.Min < 0 || spec.Min > 59 {
+	if spec.Hour < 0 || spec.Hour > 23 || spec.Min < 0 || spec.Min > 59 {
 		return time.Time{}
 	}
-	loc := from.Location()
-	base := time.Date(from.Year(), from.Month(), from.Day(), spec.Hour, spec.Min, 0, 0, loc)
+	loc := specLoc(spec, from.Location())
+	if dated(spec) {
+		d, err := time.ParseInLocation(dateLayout, strings.TrimSpace(spec.Date), loc)
+		if err != nil {
+			return time.Time{}
+		}
+		cand := time.Date(d.Year(), d.Month(), d.Day(), spec.Hour, spec.Min, 0, 0, loc)
+		if cand.After(from) {
+			return cand
+		}
+		return time.Time{}
+	}
+	if !anyDay(spec) {
+		return time.Time{}
+	}
+	// Anchor the day scan to "today" in the alarm's own zone.
+	fl := from.In(loc)
+	base := time.Date(fl.Year(), fl.Month(), fl.Day(), spec.Hour, spec.Min, 0, 0, loc)
 	for offset := 0; offset <= 7; offset++ {
 		cand := base.AddDate(0, 0, offset)
 		if !cand.After(from) {
@@ -44,10 +91,18 @@ func NextExecution(spec contracts.AlarmSpec, from time.Time) time.Time {
 	return time.Time{}
 }
 
-// Label renders a compact human schedule: "daily 16:00", "mon,tue,fri 16:00", or
-// "never" when no day is selected. Days are listed Monday-first for readability.
+// Label renders a compact human schedule: for a one-off, "once Sat 25 Jul 16:00";
+// for weekly, "daily 16:00", "mon,tue,fri 16:00", or "never" (no day selected).
+// Weekly days are listed Monday-first.
 func Label(spec contracts.AlarmSpec) string {
 	hm := clockLabel(spec.Hour, spec.Min)
+	if dated(spec) {
+		d, err := time.ParseInLocation(dateLayout, strings.TrimSpace(spec.Date), time.UTC)
+		if err != nil {
+			return hm
+		}
+		return d.Format("Mon 2 Jan") + " " + hm
+	}
 	if allDays(spec) {
 		return "daily " + hm
 	}

@@ -556,6 +556,18 @@ func (s *Server) handleAlarmSet(c echo.Context) error {
 		Hour:    req.Hour,
 		Min:     req.Min,
 	}
+	if d := strings.TrimSpace(req.Date); d != "" {
+		if _, err := time.ParseInLocation("2006-01-02", d, time.Local); err != nil {
+			return failCode(c, http.StatusBadRequest, "bad_date", "")
+		}
+		spec.Date = d
+	}
+	if tz := strings.TrimSpace(req.Tz); tz != "" {
+		if _, err := time.LoadLocation(tz); err != nil {
+			return failCode(c, http.StatusBadRequest, "bad_tz", "")
+		}
+		spec.Tz = tz
+	}
 
 	switch req.Media.Kind {
 	case "stream":

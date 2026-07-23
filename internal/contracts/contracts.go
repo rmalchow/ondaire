@@ -155,9 +155,18 @@ type AlarmVolume struct {
 // record's payload). Room is the target group == master id (D44). Days is indexed
 // by weekday, 0=Sunday..6=Saturday, matching time.Weekday.
 type AlarmSpec struct {
-	Room     id.ID         `json:"room"`
-	Enabled  bool          `json:"enabled"`
-	Days     [7]bool       `json:"days"`
+	Room    id.ID `json:"room"`
+	Enabled bool  `json:"enabled"`
+	// Date pins the alarm to a single calendar date ("2006-01-02", local time),
+	// fully qualifying the schedule so it fires at most once; Days are then ignored.
+	// Empty = a weekly alarm that repeats on the selected Days. A date-pinned alarm
+	// has no next execution after it fires, so the scheduler deletes it — a one-off.
+	Date string `json:"date,omitempty"`
+	// Tz is the IANA timezone the schedule is expressed in (e.g. "Europe/Berlin"),
+	// captured from the creating browser so Hour/Min/Date/Days mean local wall-clock
+	// time there regardless of the server's zone. Empty falls back to server-local.
+	Tz       string        `json:"tz,omitempty"`
+	Days     [7]bool       `json:"days"` // weekday flags, 0=Sun..6=Sat, when Date is empty
 	Hour     int           `json:"hour"` // 0–23
 	Min      int           `json:"min"`  // 0–59
 	Media    AlarmMedia    `json:"media"`

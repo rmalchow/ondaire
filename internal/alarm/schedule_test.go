@@ -3,6 +3,7 @@ package alarm
 import (
 	"testing"
 	"time"
+	_ "time/tzdata" // embedded zones so the tz test passes without system zoneinfo
 
 	"ondaire/internal/contracts"
 )
@@ -40,6 +41,23 @@ func TestNextExecution(t *testing.T) {
 	// No days selected → zero time.
 	if got := NextExecution(contracts.AlarmSpec{Hour: 16}, from); !got.IsZero() {
 		t.Fatalf("expected zero time for no days, got %v", got)
+	}
+}
+
+func TestDueAtHonorsTimezone(t *testing.T) {
+	spec := contracts.AlarmSpec{Tz: "America/New_York", Days: days(0, 1, 2, 3, 4, 5, 6), Hour: 7, Min: 0}
+	// 2026-07-24 11:00 UTC == 07:00 EDT (UTC-4).
+	if !DueAt(spec, time.Date(2026, 7, 24, 11, 0, 0, 0, time.UTC)) {
+		t.Fatalf("expected due at 07:00 America/New_York (11:00 UTC)")
+	}
+	// 07:00 UTC is not 07:00 in New York.
+	if DueAt(spec, time.Date(2026, 7, 24, 7, 0, 0, 0, time.UTC)) {
+		t.Fatalf("must not be due at 07:00 UTC when the zone is New_York")
+	}
+	// Next execution is an absolute instant at 07:00 New York time.
+	next := NextExecution(spec, time.Date(2026, 7, 24, 6, 0, 0, 0, time.UTC))
+	if next.In(time.UTC).Hour() != 11 {
+		t.Fatalf("expected next at 11:00 UTC (07:00 EDT), got %v", next.In(time.UTC))
 	}
 }
 

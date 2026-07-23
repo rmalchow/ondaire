@@ -455,6 +455,14 @@ class OndaireMediaPlayer(CoordinatorEntity[OndaireCoordinator], MediaPlayerEntit
         entity ids (speakers.entities); we inject room and map them to node ids."""
         spec = dict(alarm)
         spec["room"] = self._target
+        # Alarms drive physical speakers at home, so they must fire in the home's
+        # timezone — HA's configured zone — not the zone of whatever browser
+        # happened to open the dashboard. Stamp it unless the alarm already
+        # carries an explicit tz (e.g. one created elsewhere and toggled here).
+        if not str(spec.get("tz") or "").strip():
+            tz = getattr(self.hass.config, "time_zone", None)
+            if tz:
+                spec["tz"] = tz
         speakers = dict(spec.get("speakers") or {})
         if speakers.get("mode") == "set":
             _, entity_to_node = self._node_entity_maps()

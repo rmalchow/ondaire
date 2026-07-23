@@ -1150,7 +1150,9 @@ class OndaireCard extends HTMLElement {
       id: a.id,
       enabled: a.enabled,
       date: a.date || "",
-      tz: a.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+      // Preserve the alarm's own zone; a blank one is filled with HA's
+      // configured timezone by the integration (media_player.async_alarm_set).
+      tz: a.tz || "",
       days: a.days,
       hour: a.hour,
       min: a.min,
@@ -1225,6 +1227,7 @@ class OndaireCard extends HTMLElement {
       ? {
           id: a.id,
           enabled: !!a.enabled,
+          tz: a.tz || "",
           scheduleMode: a.date ? "once" : "weekly",
           onceDT,
           days,
@@ -1598,7 +1601,9 @@ class OndaireCard extends HTMLElement {
       id: d.id || undefined,
       enabled: d.enabled,
       date,
-      tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "",
+      // Blank for new alarms → the integration stamps HA's configured
+      // timezone; an existing alarm keeps the zone it was created with.
+      tz: d.tz || "",
       days,
       hour,
       min,

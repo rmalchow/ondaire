@@ -186,6 +186,18 @@ export function playStream(nodeId, presetId) {
   return playOnNode(nodeId, "stream:" + presetId);
 }
 
+// --- alarms (per-room scheduled playback; cluster-wide LWW; replicated) ---
+// alarm = {id?, room, enabled, days:[7]bool (0=Sun..6=Sat), hour, min,
+//   media:{kind:"stream"|"playlist", streamId?, folder?, shuffle?},
+//   speakers:{mode:"asis"|"set", nodes?:[]}, volume:{mode:"asis"|"set", level?}}.
+// Empty id creates; returns {id}. Alarms ride the cluster snapshot (snapshot.alarms).
+export function setAlarm(nodeId, alarm) {
+  return toasted(req("POST", base(nodeId) + "/alarms", alarm));
+}
+export function deleteAlarm(nodeId, id) {
+  return toasted(req("POST", base(nodeId) + "/alarms/delete", { id }));
+}
+
 // --- media + playback ---
 // getMedia lists a node's library, or — with opts.q — searches it (§6): the
 // daemon matches name/path and, when a media index is active, tag metadata.

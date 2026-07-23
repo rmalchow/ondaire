@@ -6,9 +6,10 @@
   // "playing into" label: the card it lives in IS the target.
   import { bytes, relTime } from "../lib/fmt.js";
   import { nodeById } from "../lib/derive.js";
-  import { getMedia, playOnNode, enqueue, playStream } from "../lib/api.js";
+  import { getMedia, playOnNode, enqueue, playStream, setAlarm } from "../lib/api.js";
   import { entriesFor, crumbs, parentDir, joinDir, filesUnder } from "../lib/tree.js";
   import StreamEditModal from "./StreamEditModal.svelte";
+  import AlarmEditModal from "./AlarmEditModal.svelte";
 
   let { snapshot, nodeId } = $props();
 
@@ -23,7 +24,7 @@
   let results = $state([]);
   let searching = $state(false);
 
-  let tab = $state("files"); // "files" | "streams"
+  let tab = $state("files"); // "files" | "streams" | "alarms"
   // cluster-wide saved stream presets (from the snapshot; secrets never included)
   let presets = $derived(snapshot?.streamPresets ?? []);
   let modalOpen = $state(false);
@@ -35,6 +36,33 @@
   function openEdit(p) {
     modalPreset = p;
     modalOpen = true;
+  }
+
+  // alarms for THIS room (this card's master), from the cluster snapshot.
+  let alarms = $derived((snapshot?.alarms ?? []).filter((a) => a.room === nodeId));
+  let alarmModalOpen = $state(false);
+  let alarmEdit = $state(null); // null == add; an alarm == edit
+  function openAddAlarm() {
+    alarmEdit = null;
+    alarmModalOpen = true;
+  }
+  function openEditAlarm(a) {
+    alarmEdit = a;
+    alarmModalOpen = true;
+  }
+  // Flip enabled straight from the list row; the alarm re-rides the snapshot so
+  // the row updates when the cluster write replicates back over the WS.
+  function toggleAlarm(a) {
+    setAlarm(nodeId, { ...a, enabled: !a.enabled }).catch(() => {});
+  }
+  // "next: Fri 16:00" from a unix-seconds timestamp (0 == none).
+  const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  function nextLabel(unix) {
+    if (!unix) return "—";
+    const d = new Date(unix * 1000);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${WD[d.getDay()]} ${hh}:${mm}`;
   }
 
   // Line-in block is hidden for now (kept for when it returns). Flip to re-enable.
@@ -163,6 +191,7 @@
   <div class="tabs row" role="tablist">
     <button class="tab" class:active={tab === "files"} role="tab" aria-selected={tab === "files"} onclick={() => (tab = "files")}>Local files</button>
     <button class="tab" class:active={tab === "streams"} role="tab" aria-selected={tab === "streams"} onclick={() => (tab = "streams")}>Streams</button>
+    <button class="tab" class:active={tab === "alarms"} role="tab" aria-selected={tab === "alarms"} onclick={() => (tab = "alarms")}>Alarms</button>
   </div>
 
   {#if tab === "files"}
@@ -281,7 +310,7 @@
     {/if}
     {/if}
   </div>
-  {:else}
+  {:else if tab === "streams"}
   <div class="media-block">
     <div class="row wrap streams-head">
       <span class="media-label">Saved streams</span>
@@ -326,6 +355,41 @@
       </div>
     {/if}
   </div>
+  {:else}
+  <div class="media-block">
+    <div class="row wrap streams-head">
+      <span class="media-label">Alarms</span>
+      <span class="spacer"></span>
+      <button class="btn btn-accent" onclick={openAddAlarm}>Add</button>
+    </div>
+    {#if alarms.length === 0}
+      <div class="empty">No alarms set for this room.</div>
+    {:else}
+      <div class="file-list">
+        {#each alarms as a (a.id)}
+          <div class="media-file alarm-row" class:off={!a.enabled}>
+            <button
+              class="al-switch"
+              class:on={a.enabled}
+              role="switch"
+              aria-checked={a.enabled}
+              onclick={() => toggleAlarm(a)}
+              title={a.enabled ? "Disable alarm" : "Enable alarm"}
+              aria-label="toggle alarm"
+            ></button>
+            <span class="fname" title={a.label}>{a.label}</span>
+            <span class="muted small next">{a.enabled ? `next: ${nextLabel(a.nextUnix)}` : "off"}</span>
+            <span class="spacer"></span>
+            <button class="btn" onclick={() => openEditAlarm(a)} title="edit alarm" aria-label="edit alarm">
+              <svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M11.5 2.5l2 2L6 12l-2.5.5L4 10z" /><line x1="10" y1="4" x2="12" y2="6" />
+              </svg>
+            </button>
+          </div>
+        {/each}
+      </div>
+    {/if}
+  </div>
   {/if}
 
   {#if streamSourcesEnabled && canInput}
@@ -347,6 +411,10 @@
 
 {#if modalOpen}
   <StreamEditModal preset={modalPreset} onclose={() => (modalOpen = false)} />
+{/if}
+
+{#if alarmModalOpen}
+  <AlarmEditModal alarm={alarmEdit} room={nodeId} {snapshot} onclose={() => (alarmModalOpen = false)} />
 {/if}
 
 <style>
@@ -383,6 +451,42 @@
   }
   .streams-head {
     align-items: center;
+  }
+  .alarm-row.off .fname {
+    color: var(--muted);
+  }
+  .alarm-row .next {
+    flex: 0 0 auto;
+  }
+  /* per-row enable switch */
+  .al-switch {
+    flex: 0 0 auto;
+    position: relative;
+    width: 34px;
+    height: 18px;
+    border: none;
+    border-radius: 999px;
+    background: var(--border);
+    cursor: pointer;
+    padding: 0;
+    transition: background 0.15s ease;
+  }
+  .al-switch.on {
+    background: var(--accent);
+  }
+  .al-switch::after {
+    content: "";
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: var(--bg);
+    transition: transform 0.15s ease;
+  }
+  .al-switch.on::after {
+    transform: translateX(16px);
   }
   .adhoc {
     display: flex;

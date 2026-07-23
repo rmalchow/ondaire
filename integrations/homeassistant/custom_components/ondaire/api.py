@@ -184,6 +184,16 @@ class OndaireClient:
         # NEVER proxied: a playback node has no HTTP API, so this is master-local.
         await self._request("POST", f"{API_PATH}/playback/patch", fields)
 
+    # --- alarms (per-room scheduled playback; cluster-wide, any writer) -------
+    async def set_alarm(self, alarm: dict) -> dict:
+        """Create (no id) or update an alarm; returns {"id": ...}. Cluster-wide
+        and master-local like patch_playback — replicated to every node."""
+        data = await self._request("POST", f"{API_PATH}/alarms", alarm)
+        return data or {}
+
+    async def delete_alarm(self, alarm_id: str) -> None:
+        await self._request("POST", f"{API_PATH}/alarms/delete", {"id": alarm_id})
+
     # --- node-aware routers (branch on playbackNode, mirrors api.js) ---------
     async def set_volume(self, node: NodeView, volume: float) -> None:
         if node.playback_node:

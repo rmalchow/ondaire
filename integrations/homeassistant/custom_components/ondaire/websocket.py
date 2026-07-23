@@ -32,6 +32,9 @@ def async_register_websocket(hass: HomeAssistant) -> None:
     websocket_api.async_register_command(hass, ws_queue_play)
     websocket_api.async_register_command(hass, ws_search)
     websocket_api.async_register_command(hass, ws_enqueue_dir)
+    websocket_api.async_register_command(hass, ws_alarm_list)
+    websocket_api.async_register_command(hass, ws_alarm_set)
+    websocket_api.async_register_command(hass, ws_alarm_delete)
 
 
 def _find_entity(hass: HomeAssistant, entity_id: str):
@@ -157,3 +160,64 @@ async def ws_enqueue_dir(hass, connection, msg: dict[str, Any]) -> None:
         connection.send_error(msg["id"], "ondaire_error", str(err))
         return
     connection.send_result(msg["id"], {"count": count})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ondaire/alarm/list",
+        vol.Required("entity_id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alarm_list(hass, connection, msg: dict[str, Any]) -> None:
+    entity = await _resolve(hass, connection, msg)
+    if entity is None:
+        return
+    try:
+        items = await entity.async_alarm_list()
+    except OndaireApiError as err:
+        connection.send_error(msg["id"], "ondaire_error", str(err))
+        return
+    connection.send_result(msg["id"], {"items": items})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ondaire/alarm/set",
+        vol.Required("entity_id"): str,
+        # The alarm spec, minus room (the entity injects it) and with speakers
+        # given as HA entity ids (the entity maps them to ondaire node ids).
+        vol.Required("alarm"): dict,
+    }
+)
+@websocket_api.async_response
+async def ws_alarm_set(hass, connection, msg: dict[str, Any]) -> None:
+    entity = await _resolve(hass, connection, msg)
+    if entity is None:
+        return
+    try:
+        res = await entity.async_alarm_set(msg["alarm"])
+    except OndaireApiError as err:
+        connection.send_error(msg["id"], "ondaire_error", str(err))
+        return
+    connection.send_result(msg["id"], res or {})
+
+
+@websocket_api.websocket_command(
+    {
+        vol.Required("type"): "ondaire/alarm/delete",
+        vol.Required("entity_id"): str,
+        vol.Required("id"): str,
+    }
+)
+@websocket_api.async_response
+async def ws_alarm_delete(hass, connection, msg: dict[str, Any]) -> None:
+    entity = await _resolve(hass, connection, msg)
+    if entity is None:
+        return
+    try:
+        await entity.async_alarm_delete(msg["id"])
+    except OndaireApiError as err:
+        connection.send_error(msg["id"], "ondaire_error", str(err))
+        return
+    connection.send_result(msg["id"], {})

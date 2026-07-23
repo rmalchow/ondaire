@@ -72,7 +72,16 @@ room=…) instead, and assign_player with no room to detach it. Joining a room
 mid-playback is fine — the new member picks up in sync.
 
 VOLUME: set_volume(player=…, volume=0.0–1.0) — works for every player,
-including playbackNode speakers.`
+including playbackNode speakers.
+
+ALARMS: a room can have scheduled playback. list_alarms shows them (schedule
+label, next run, media, speakers, volume). set_alarm(room=…, days=…, hour=…,
+minute=…, media=stream|playlist, …) creates one (or updates it with id=…): at
+the given days+time the room optionally joins speakers, optionally sets volume,
+then plays a saved stream (stream=<preset id or name>) or a folder of local
+files (media=playlist, folder=…, shuffle=…). An alarm belongs to its room and
+fires only while that room's master player is up. delete_alarm(id=…) removes
+one.`
 
 // initMCP builds the tool server and mounts its Streamable HTTP handler at
 // /mcp on the root Echo (all methods — POST carries JSON-RPC; GET/DELETE are
@@ -115,7 +124,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_cluster",
-		Description: "The whole system, resolved: every player (nodes[]: id, name, addresses, volume, playbackNode flag, liveness) and every room (groups[]: id, name, master, members, live playback state), plus saved stream presets. State is replicated — any player answers the same.",
+		Description: "The whole system, resolved: every player (nodes[]: id, name, addresses, volume, playbackNode flag, liveness) and every room (groups[]: id, name, master, members, live playback state), plus saved stream presets and scheduled alarms. State is replicated — any player answers the same.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, any, error) {
 		return s.mcpREST(ctx, "", http.MethodGet, "/cluster", nil, nil, "", "")
@@ -296,7 +305,157 @@ func (s *Server) newMCPServer() *mcp.Server {
 			nil, AssignPlaybackReq{Node: pid.String(), Master: master}, "", "assignPlayer")
 	})
 
+	// --- alarms (per-room scheduled playback) ---------------------------------
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "list_alarms",
+		Description: "List scheduled alarms, each with its schedule label, next-execution time, media, speakers, and volume. Pass room to list only that room's alarms; omit for every room.",
+		Annotations: readOnly,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpRoomIn) (*mcp.CallToolResult, any, error) {
+		var filter id.ID
+		if strings.TrimSpace(in.Room) != "" {
+			rid, err := s.resolvePlayer(in.Room)
+			if err != nil {
+				return nil, nil, err
+			}
+			filter = rid
+		}
+		snap := s.cfg.Cluster.Snapshot()
+		out := snap.Alarms[:0:0]
+		for _, a := range snap.Alarms {
+			if filter.IsZero() || a.Room == filter {
+				out = append(out, a)
+			}
+		}
+		return nil, map[string]any{"alarms": out}, nil
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "set_alarm",
+		Description: "Create or update a per-room alarm: at the given days + time the room optionally joins speakers, optionally sets volume, and plays a saved stream or a folder of local files. Pass id to update an existing alarm (from list_alarms); omit to create.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpAlarmIn) (*mcp.CallToolResult, any, error) {
+		rid, err := s.resolvePlayer(in.Room)
+		if err != nil {
+			return nil, nil, err
+		}
+		days, err := parseAlarmDays(in.Days)
+		if err != nil {
+			return nil, nil, err
+		}
+		enabled := true
+		if in.Enabled != nil {
+			enabled = *in.Enabled
+		}
+		req := AlarmReq{
+			ID:      strings.TrimSpace(in.ID),
+			Room:    rid.String(),
+			Enabled: enabled,
+			Days:    days,
+			Hour:    in.Hour,
+			Min:     in.Minute,
+		}
+		switch strings.ToLower(strings.TrimSpace(in.Media)) {
+		case "stream":
+			sid, ok := s.resolveStreamPreset(in.Stream)
+			if !ok {
+				return nil, nil, fmt.Errorf("unknown_stream: %q is not a known stream preset id or unique name (see get_cluster streamPresets)", in.Stream)
+			}
+			req.Media = AlarmMediaDTO{Kind: "stream", StreamID: sid}
+		case "playlist":
+			req.Media = AlarmMediaDTO{Kind: "playlist", Folder: strings.Trim(strings.TrimSpace(in.Folder), "/"), Shuffle: in.Shuffle}
+		default:
+			return nil, nil, fmt.Errorf("bad_media: media must be \"stream\" or \"playlist\"")
+		}
+		if len(in.Speakers) > 0 {
+			nodes := make([]string, 0, len(in.Speakers))
+			for _, sp := range in.Speakers {
+				nid, err := s.resolvePlayer(sp)
+				if err != nil {
+					return nil, nil, err
+				}
+				nodes = append(nodes, nid.String())
+			}
+			req.Speakers = AlarmSpeakersDTO{Mode: "set", Nodes: nodes}
+		} else {
+			req.Speakers = AlarmSpeakersDTO{Mode: "asis"}
+		}
+		if in.Volume != nil {
+			req.Volume = AlarmVolumeDTO{Mode: "set", Level: *in.Volume}
+		} else {
+			req.Volume = AlarmVolumeDTO{Mode: "asis"}
+		}
+		return s.mcpREST(ctx, "", http.MethodPost, "/alarms", nil, req, "", "setAlarm")
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "delete_alarm",
+		Description: "Delete a scheduled alarm by id (from list_alarms).",
+		Annotations: idempotent,
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpAlarmRefIn) (*mcp.CallToolResult, any, error) {
+		if strings.TrimSpace(in.ID) == "" {
+			return nil, nil, fmt.Errorf("bad_request: id is required (see list_alarms)")
+		}
+		return s.mcpREST(ctx, "", http.MethodPost, "/alarms/delete", nil, AlarmDeleteReq{ID: in.ID}, "", "deleteAlarm")
+	})
+
 	return srv
+}
+
+// parseAlarmDays maps agent-friendly day tokens to the [7]bool (0=Sun..6=Sat)
+// the alarm API expects: weekday names (sun/mon/…, full or 3-letter) plus the
+// shorthands daily, weekdays (Mon–Fri), and weekends (Sat+Sun).
+func parseAlarmDays(in []string) ([7]bool, error) {
+	names := map[string]int{
+		"sun": 0, "sunday": 0, "mon": 1, "monday": 1, "tue": 2, "tuesday": 2,
+		"wed": 3, "wednesday": 3, "thu": 4, "thursday": 4, "fri": 5, "friday": 5,
+		"sat": 6, "saturday": 6,
+	}
+	var d [7]bool
+	for _, raw := range in {
+		switch k := strings.ToLower(strings.TrimSpace(raw)); k {
+		case "daily", "everyday", "all":
+			for i := range d {
+				d[i] = true
+			}
+		case "weekdays":
+			d[1], d[2], d[3], d[4], d[5] = true, true, true, true, true
+		case "weekend", "weekends":
+			d[0], d[6] = true, true
+		default:
+			idx, ok := names[k]
+			if !ok {
+				return d, fmt.Errorf("bad_days: %q is not a weekday (use mon,tue,… or daily/weekdays/weekends)", raw)
+			}
+			d[idx] = true
+		}
+	}
+	return d, nil
+}
+
+// resolveStreamPreset maps a stream reference — a preset id or a unique
+// (case-insensitive) preset name — to its id. ok is false when unknown or the
+// name is ambiguous.
+func (s *Server) resolveStreamPreset(ref string) (string, bool) {
+	r := strings.TrimSpace(ref)
+	if r == "" {
+		return "", false
+	}
+	presets := s.cfg.Cluster.Snapshot().StreamPresets
+	for _, p := range presets {
+		if p.ID == r {
+			return p.ID, true
+		}
+	}
+	found, n := "", 0
+	for _, p := range presets {
+		if strings.EqualFold(p.Name, r) {
+			found, n = p.ID, n+1
+		}
+	}
+	if n == 1 {
+		return found, true
+	}
+	return "", false
 }
 
 // mcpVerb wraps a body-less room mutation (POST /api/<verb>) as a tool handler
@@ -478,4 +637,27 @@ type mcpFollowIn struct {
 type mcpAssignIn struct {
 	Player string `json:"player" jsonschema:"the playbackNode:true speaker to move: id or unique name"`
 	Room   string `json:"room,omitempty" jsonschema:"the room to join: room id (= its master player's id) or the master's name; omit to detach the speaker (idle)"`
+}
+
+type mcpRoomIn struct {
+	Room string `json:"room,omitempty" jsonschema:"a room: room id (= its master's id) or the master's unique name; omit for all rooms"`
+}
+
+type mcpAlarmRefIn struct {
+	ID string `json:"id" jsonschema:"the alarm id to delete (from list_alarms)"`
+}
+
+type mcpAlarmIn struct {
+	ID       string   `json:"id,omitempty" jsonschema:"existing alarm id to update (from list_alarms); omit to create a new alarm"`
+	Room     string   `json:"room" jsonschema:"the room the alarm plays in: room id (= its master's id) or the master's unique name"`
+	Enabled  *bool    `json:"enabled,omitempty" jsonschema:"whether the alarm is active (default true)"`
+	Days     []string `json:"days" jsonschema:"days to fire: weekday names (mon,tue,… ) or the shorthands daily, weekdays, weekends"`
+	Hour     int      `json:"hour" jsonschema:"hour of day 0-23, in the local time of the room's master"`
+	Minute   int      `json:"minute" jsonschema:"minute of the hour, 0-59"`
+	Media    string   `json:"media" jsonschema:"what to play: \"stream\" or \"playlist\""`
+	Stream   string   `json:"stream,omitempty" jsonschema:"for media=stream: the saved stream preset id or unique name (see get_cluster streamPresets)"`
+	Folder   string   `json:"folder,omitempty" jsonschema:"for media=playlist: a media-library folder path on the room's master (empty = whole library)"`
+	Shuffle  bool     `json:"shuffle,omitempty" jsonschema:"for media=playlist: shuffle the folder's tracks"`
+	Speakers []string `json:"speakers,omitempty" jsonschema:"optional: player ids/names to join into the room at fire time; omit to leave the room's current membership as is"`
+	Volume   *float64 `json:"volume,omitempty" jsonschema:"optional: room volume 0.0-1.0 to set at fire time; omit to leave each speaker's volume as is"`
 }

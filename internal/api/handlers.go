@@ -529,6 +529,104 @@ func (s *Server) handleStreamPresetDelete(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// handleAlarmSet creates or updates a per-room scheduled-playback alarm.
+func (s *Server) handleAlarmSet(c echo.Context) error {
+	var req AlarmReq
+	if err := c.Bind(&req); err != nil {
+		return failCode(c, http.StatusBadRequest, "bad_request", "")
+	}
+	room, err := id.Parse(req.Room)
+	if err != nil || room.IsZero() {
+		return failCode(c, http.StatusBadRequest, "bad_room", "")
+	}
+	if req.Hour < 0 || req.Hour > 23 || req.Min < 0 || req.Min > 59 {
+		return failCode(c, http.StatusBadRequest, "bad_time", "")
+	}
+	var aid id.ID
+	if req.ID != "" {
+		if aid, err = id.Parse(req.ID); err != nil {
+			return failCode(c, http.StatusBadRequest, "bad_id", "")
+		}
+	}
+
+	spec := contracts.AlarmSpec{
+		Room:    room,
+		Enabled: req.Enabled,
+		Days:    req.Days,
+		Hour:    req.Hour,
+		Min:     req.Min,
+	}
+
+	switch req.Media.Kind {
+	case "stream":
+		sid, perr := id.Parse(req.Media.StreamID)
+		if perr != nil || sid.IsZero() {
+			return failCode(c, http.StatusBadRequest, "bad_media", "")
+		}
+		spec.Media = contracts.AlarmMedia{Kind: "stream", StreamID: sid.String()}
+	case "playlist":
+		spec.Media = contracts.AlarmMedia{
+			Kind:    "playlist",
+			Folder:  strings.Trim(strings.TrimSpace(req.Media.Folder), "/"),
+			Shuffle: req.Media.Shuffle,
+		}
+	default:
+		return failCode(c, http.StatusBadRequest, "bad_media", "")
+	}
+
+	switch req.Speakers.Mode {
+	case "", "asis":
+		spec.Speakers = contracts.AlarmSpeakers{Mode: "asis"}
+	case "set":
+		nodes := make([]id.ID, 0, len(req.Speakers.Nodes))
+		for _, ns := range req.Speakers.Nodes {
+			nid, perr := id.Parse(ns)
+			if perr != nil || nid.IsZero() {
+				return failCode(c, http.StatusBadRequest, "bad_speaker", "")
+			}
+			nodes = append(nodes, nid)
+		}
+		spec.Speakers = contracts.AlarmSpeakers{Mode: "set", Nodes: nodes}
+	default:
+		return failCode(c, http.StatusBadRequest, "bad_speakers", "")
+	}
+
+	switch req.Volume.Mode {
+	case "", "asis":
+		spec.Volume = contracts.AlarmVolume{Mode: "asis"}
+	case "set":
+		lvl := req.Volume.Level
+		if lvl < 0 {
+			lvl = 0
+		}
+		if lvl > 1 {
+			lvl = 1
+		}
+		spec.Volume = contracts.AlarmVolume{Mode: "set", Level: lvl}
+	default:
+		return failCode(c, http.StatusBadRequest, "bad_volume", "")
+	}
+
+	aid = s.cfg.Cluster.SetAlarm(aid, spec)
+	s.log.Info("ui mutation", append(auditAttrs(c, "alarm"), "id", aid.String(), "room", room.String(), "media", spec.Media.Kind, "enabled", spec.Enabled)...)
+	return c.JSON(http.StatusOK, map[string]string{"id": aid.String()})
+}
+
+// handleAlarmDelete soft-deletes an alarm cluster-wide.
+func (s *Server) handleAlarmDelete(c echo.Context) error {
+	var req AlarmDeleteReq
+	if err := c.Bind(&req); err != nil {
+		return failCode(c, http.StatusBadRequest, "bad_request", "")
+	}
+	aid, err := id.Parse(req.ID)
+	if err != nil {
+		return failCode(c, http.StatusBadRequest, "bad_id", "")
+	}
+	s.cfg.Cluster.DeleteAlarm(aid)
+	s.log.Info("ui mutation", append(auditAttrs(c, "alarmDelete"), "id", aid.String())...)
+	return c.NoContent(http.StatusNoContent)
+}
+
 // isHTTPURL reports whether u is a syntactically plausible http(s) URL.
 func isHTTPURL(u string) bool {
 	l := strings.ToLower(strings.TrimSpace(u))

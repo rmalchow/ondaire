@@ -140,6 +140,24 @@ export const content = {
           "Expose named Connect devices that each map to a set of speakers. Pick one in the Spotify app and ondaire forms that group and plays — built in via go-librespot.",
       },
       {
+        page: "rooms",
+        src: "assets/img/alarm_list.png",
+        alt: "The Alarms tab for a room, listing scheduled playbacks with their next-run times and enable switches.",
+        kicker: "Scheduled playback",
+        title: "Alarms that play themselves",
+        body:
+          "Give any room a schedule and it wakes itself on cue — a morning stream on weekdays, a shuffled playlist at the weekend. Each alarm shows exactly when it fires next, and a tap on its switch turns it off without losing the setup. Every schedule is saved to disk and survives a restart.",
+      },
+      {
+        page: "rooms",
+        src: "assets/img/alarm_edit.png",
+        alt: "The alarm editor: day toggles, a time picker, stream-or-playlist media, speaker selection and a volume slider.",
+        kicker: "One little dialog",
+        title: "Days, media, speakers, volume",
+        body:
+          "Pick the days and the time, choose a saved stream or a folder of your own music (shuffle optional), then decide which speakers wake up and how loud. Leave speakers and volume as they are, or set them just for this alarm.",
+      },
+      {
         page: "nodes",
         src: "assets/img/nodes.png",
         alt: "The Nodes page with per-device sections for live stats, features and settings.",

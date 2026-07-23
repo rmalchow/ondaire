@@ -29,12 +29,14 @@ const ICON_PLUS = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="c
 const ICON_TRASH = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M6 7h12l-1 14H7zM9 4h6l1 2H8z"/></svg>';
 const ICON_SEARCH = '<svg viewBox="0 0 24 24" width="18" height="18"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14"/></svg>';
 const ICON_CLOSE = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>';
+const ICON_EDIT = '<svg viewBox="0 0 24 24" width="16" height="16"><path fill="currentColor" d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z"/></svg>';
 
 const TABS = [
   ["players", "Players"],
   ["media", "Media"],
   ["streams", "Streams"],
   ["queue", "Queue"],
+  ["alarms", "Alarms"],
 ];
 
 function esc(value) {
@@ -186,6 +188,47 @@ const STYLE = `
   .sw::after { content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0,0,0,.35); }
   .sw.on::after { transform: translateX(20px); }
   .sw.busy { opacity: 0.55; pointer-events: none; cursor: default; }
+  /* alarms */
+  .al-add { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 10px; }
+  .al-row { display: flex; align-items: center; gap: 8px; padding: 7px 2px; }
+  .al-row .al-main { flex: 1; min-width: 0; }
+  .al-row .al-label { color: var(--primary-text-color); font-size: 0.9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .al-row.off .al-label { color: var(--secondary-text-color); }
+  .al-row .al-next { color: var(--secondary-text-color); font-size: 0.78em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .al-editor { display: flex; flex-direction: column; gap: 14px; }
+  .al-editor-head { display: flex; align-items: center; justify-content: space-between; }
+  .al-field { display: flex; flex-direction: column; gap: 7px; }
+  .al-lbl { font-size: 0.72em; text-transform: uppercase; letter-spacing: .05em; color: var(--secondary-text-color); }
+  .al-days { display: flex; gap: 6px; flex-wrap: wrap; }
+  .al-day { width: 36px; height: 32px; border: 1px solid var(--divider-color); border-radius: 8px; background: transparent; color: var(--secondary-text-color); font: inherit; font-size: 0.8em; cursor: pointer; transition: all .15s; }
+  .al-day:hover { color: var(--primary-text-color); }
+  .al-day.on { background: var(--ondaire-accent); border-color: var(--ondaire-accent); color: #1c1304; font-weight: 600; }
+  .al-seg { display: inline-flex; width: fit-content; border: 1px solid var(--divider-color); border-radius: 8px; overflow: hidden; }
+  .al-seg button { background: transparent; border: none; padding: 6px 14px; font: inherit; font-size: 0.85em; color: var(--secondary-text-color); cursor: pointer; }
+  .al-seg button + button { border-left: 1px solid var(--divider-color); }
+  .al-seg button.on { background: var(--ondaire-accent); color: #1c1304; font-weight: 500; }
+  .al-time { display: flex; align-items: center; gap: 6px; }
+  .al-time select, .al-select { font: inherit; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--divider-color); background: var(--card-background-color, var(--secondary-background-color)); color: var(--primary-text-color); cursor: pointer; }
+  .al-select { width: 100%; }
+  /* custom checkbox: matches the day toggles' accent-fill idiom */
+  .al-chk { display: inline-flex; align-items: center; gap: 10px; padding: 5px 0; font-size: 0.9em; color: var(--primary-text-color); cursor: pointer; user-select: none; }
+  .al-box { flex: 0 0 auto; width: 18px; height: 18px; border: 1px solid var(--divider-color); border-radius: 5px; position: relative; transition: all .15s; }
+  .al-chk:hover .al-box { border-color: var(--ondaire-accent); }
+  .al-chk.on .al-box { background: var(--ondaire-accent); border-color: var(--ondaire-accent); }
+  .al-chk.on .al-box::after { content: ""; position: absolute; left: 5px; top: 2px; width: 4px; height: 8px; border: solid #1c1304; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+  .al-picker { border: 1px solid var(--divider-color); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; }
+  .al-picker-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .al-picker-head .al-chosen { flex: 1; }
+  .al-chosen { font-size: 0.82em; color: var(--secondary-text-color); }
+  .al-vol { display: flex; align-items: center; gap: 10px; }
+  .al-vol input { flex: 1; accent-color: var(--ondaire-accent); }
+  .al-volpct { width: 40px; text-align: right; font-size: 0.85em; color: var(--secondary-text-color); }
+  .al-actions { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+  .al-actions .spacer { flex: 1; }
+  .al-btn { border: 1px solid var(--divider-color); background: transparent; color: var(--primary-text-color); border-radius: 8px; padding: 7px 14px; font: inherit; font-size: 0.85em; cursor: pointer; display: inline-flex; align-items: center; }
+  .al-btn:hover { border-color: var(--ondaire-accent); }
+  .al-btn.primary { background: var(--ondaire-accent); border-color: var(--ondaire-accent); color: #1c1304; font-weight: 600; }
+  .al-btn.danger { color: var(--error-color, #db4437); border-color: var(--error-color, #db4437); }
 `;
 
 class OndaireCard extends HTMLElement {
@@ -211,6 +254,12 @@ class OndaireCard extends HTMLElement {
     };
     this._streams = { items: null, loading: false, error: "" };
     this._queue = { items: null, loading: false, error: "", forUri: null };
+    this._alarms = {
+      items: null, loading: false, error: "",
+      editing: null, // null = list; else a draft object being edited
+      presets: null, // cached stream presets for the editor's picker
+      picker: null, // folder-picker nav state while editing a playlist alarm
+    };
     this._clock = createPlayClock();
     this._dragging = false;
     // entity_id -> desired joined state while a join/unjoin is in flight.
@@ -499,6 +548,7 @@ class OndaireCard extends HTMLElement {
     if (this._tab === "media") return this._renderMedia(el);
     if (this._tab === "streams") return this._renderStreams(el);
     if (this._tab === "queue") return this._renderQueue(el);
+    if (this._tab === "alarms") return this._renderAlarms(el);
   }
 
   // --- expand / collapse ---------------------------------------------------
@@ -1040,6 +1090,498 @@ class OndaireCard extends HTMLElement {
       this._queue.error = err.message || String(err);
     }
     this._fetchQueue();
+  }
+
+  // --- Alarms tab (per-room scheduled playback via ondaire websocket) ------
+  _renderAlarms(el) {
+    const A = this._alarms;
+    if (A.editing) return this._renderAlarmEditor(el);
+    if (A.loading) return void (el.innerHTML = `<div class="muted">Loading…</div>`);
+    if (A.error) {
+      el.innerHTML = `<div class="error">${esc(A.error)}</div><button class="text-btn" data-al-retry>Retry</button>`;
+      el.querySelector("[data-al-retry]")?.addEventListener("click", () => this._fetchAlarms());
+      return;
+    }
+    if (A.items === null) {
+      this._fetchAlarms();
+      return void (el.innerHTML = `<div class="muted">Loading…</div>`);
+    }
+    const rows = A.items
+      .map((a) => {
+        const next = a.enabled && a.nextUnix ? this._nextLabel(a.nextUnix) : "—";
+        return `<div class="al-row ${a.enabled ? "" : "off"}">
+          <div class="sw ${a.enabled ? "on" : ""}" data-al-toggle="${esc(a.id)}" role="switch" aria-checked="${a.enabled}" title="${a.enabled ? "Disable" : "Enable"}"></div>
+          <div class="al-main">
+            <div class="al-label">${esc(a.label || "(no days)")}</div>
+            <div class="al-next">${a.enabled ? `next: ${esc(next)}` : "off"} · ${esc(this._alarmMediaLabel(a))}</div>
+          </div>
+          <button class="icon-btn small" data-al-edit="${esc(a.id)}" title="Edit">${ICON_EDIT}</button>
+          <button class="icon-btn small" data-al-del="${esc(a.id)}" title="Delete">${ICON_TRASH}</button>
+        </div>`;
+      })
+      .join("");
+    el.innerHTML = `<button class="al-btn al-add" data-al-add>${ICON_PLUS}<span>Add alarm</span></button>
+      ${A.items.length ? `<div class="list">${rows}</div>` : `<div class="muted">No alarms for this room</div>`}`;
+    el.querySelector("[data-al-add]")?.addEventListener("click", () => this._startAlarmEdit(null));
+    el.querySelectorAll("[data-al-edit]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const a = A.items.find((x) => x.id === b.dataset.alEdit);
+        if (a) this._startAlarmEdit(a);
+      }),
+    );
+    el.querySelectorAll("[data-al-del]").forEach((b) =>
+      b.addEventListener("click", () => this._deleteAlarm(b.dataset.alDel)),
+    );
+    el.querySelectorAll("[data-al-toggle]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const a = A.items.find((x) => x.id === b.dataset.alToggle);
+        if (a) this._toggleAlarm(a);
+      }),
+    );
+  }
+
+  // Flip enabled straight from the list row (optimistic; revert on failure).
+  async _toggleAlarm(a) {
+    const prev = a.enabled;
+    a.enabled = !a.enabled;
+    this._renderActiveTab();
+    const alarm = {
+      id: a.id,
+      enabled: a.enabled,
+      days: a.days,
+      hour: a.hour,
+      min: a.min,
+      media: a.media,
+      speakers:
+        a.speakers?.mode === "set"
+          ? { mode: "set", entities: a.speakerEntities || [] }
+          : { mode: "asis" },
+      volume: a.volume || { mode: "asis" },
+    };
+    try {
+      await this._hass.connection.sendMessagePromise({
+        type: "ondaire/alarm/set",
+        entity_id: this._config.entity,
+        alarm,
+      });
+    } catch (err) {
+      a.enabled = prev; // revert
+      this._alarms.error = err.message || String(err);
+      this._renderActiveTab();
+    }
+  }
+
+  _alarmMediaLabel(a) {
+    const m = a.media || {};
+    if (m.kind === "stream") return "stream";
+    const folder = m.folder ? m.folder : "whole library";
+    return `playlist: ${folder}${m.shuffle ? " (shuffle)" : ""}`;
+  }
+
+  _nextLabel(unix) {
+    const WD = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+    const d = new Date(unix * 1000);
+    const hh = String(d.getHours()).padStart(2, "0");
+    const mm = String(d.getMinutes()).padStart(2, "0");
+    return `${WD[d.getDay()]} ${hh}:${mm}`;
+  }
+
+  async _fetchAlarms() {
+    const A = this._alarms;
+    A.loading = true;
+    A.error = "";
+    if (this._tab === "alarms" && !A.editing) this._renderActiveTab();
+    try {
+      const res = await this._hass.connection.sendMessagePromise({
+        type: "ondaire/alarm/list",
+        entity_id: this._config.entity,
+      });
+      A.items = res.items || [];
+    } catch (err) {
+      A.error = err.message || String(err);
+    }
+    A.loading = false;
+    if (this._tab === "alarms" && !A.editing) this._renderActiveTab();
+  }
+
+  _startAlarmEdit(a) {
+    const days = [false, false, false, false, false, false, false];
+    if (a && Array.isArray(a.days)) a.days.forEach((v, i) => (days[i] = !!v));
+    this._alarms.editing = a
+      ? {
+          id: a.id,
+          enabled: !!a.enabled,
+          days,
+          hour: a.hour || 0,
+          min: a.min || 0,
+          mediaKind: a.media?.kind || "stream",
+          streamId: a.media?.streamId || "",
+          folder: a.media?.folder || "",
+          shuffle: !!a.media?.shuffle,
+          speakersMode: a.speakers?.mode || "asis",
+          speakerEntities: [...(a.speakerEntities || [])],
+          volumeMode: a.volume?.mode || "asis",
+          volPct: Math.round((a.volume?.level ?? 0.4) * 100),
+        }
+      : {
+          id: "",
+          enabled: true,
+          days,
+          hour: 7,
+          min: 0,
+          mediaKind: "stream",
+          streamId: "",
+          folder: "",
+          shuffle: false,
+          speakersMode: "asis",
+          speakerEntities: [],
+          volumeMode: "asis",
+          volPct: 40,
+        };
+    this._alarms.picker = null;
+    this._renderActiveTab();
+  }
+
+  _cancelAlarmEdit() {
+    this._alarms.editing = null;
+    this._alarms.picker = null;
+    this._renderActiveTab();
+  }
+
+  async _ensureAlarmPresets() {
+    if (this._alarms.presets !== null) return;
+    try {
+      const res = await this._browseWS("presets", "presets");
+      this._alarms.presets = res.children || [];
+    } catch {
+      this._alarms.presets = [];
+    }
+    if (this._tab === "alarms" && this._alarms.editing) this._renderActiveTab();
+  }
+
+  _renderAlarmEditor(el) {
+    const d = this._alarms.editing;
+    const DAY_DEFS = [[1, "Mo"], [2, "Tu"], [3, "We"], [4, "Th"], [5, "Fr"], [6, "Sa"], [0, "Su"]];
+    const hours = Array.from({ length: 24 }, (_, i) => i);
+    const mins = [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55];
+    if (!mins.includes(d.min)) {
+      mins.push(d.min);
+      mins.sort((a, b) => a - b);
+    }
+    const p2 = (n) => String(n).padStart(2, "0");
+
+    // media section
+    let mediaHtml;
+    if (d.mediaKind === "stream") {
+      const presets = this._alarms.presets;
+      if (presets === null) {
+        this._ensureAlarmPresets();
+        mediaHtml = `<div class="muted">Loading streams…</div>`;
+      } else if (!presets.length) {
+        mediaHtml = `<div class="muted">No stream presets — add one in the Streams tab.</div>`;
+      } else {
+        mediaHtml = `<select class="al-select" data-al-stream>
+          <option value="" ${d.streamId ? "" : "selected"} disabled>Choose a stream…</option>
+          ${presets
+            .map((c) => {
+              const id = String(c.media_content_id || "").replace(/^stream:/, "");
+              return `<option value="${esc(id)}" ${id === d.streamId ? "selected" : ""}>${esc(c.title)}</option>`;
+            })
+            .join("")}
+        </select>`;
+      }
+    } else {
+      mediaHtml = `<div class="al-picker" data-al-picker></div>
+        <label class="al-chk ${d.shuffle ? "on" : ""}" data-al-shuffle>
+          <span class="al-box"></span><span>Shuffle</span>
+        </label>`;
+    }
+
+    // speakers section
+    let speakersHtml = "";
+    if (d.speakersMode === "set") {
+      const speakers = this._playbackIds(this._hass).map((id) => this._hass.states[id]);
+      speakersHtml = speakers.length
+        ? `<div class="list">${speakers
+            .map((s) => {
+              const on = d.speakerEntities.includes(s.entity_id);
+              return `<label class="al-chk ${on ? "on" : ""}" data-al-spk="${esc(s.entity_id)}">
+                <span class="al-box"></span><span>${esc(s.attributes.friendly_name || s.entity_id)}</span>
+              </label>`;
+            })
+            .join("")}</div>`
+        : `<div class="muted">No speakers found</div>`;
+    }
+
+    // volume section
+    const volHtml =
+      d.volumeMode === "set"
+        ? `<div class="al-vol"><input type="range" min="0" max="100" step="1" value="${d.volPct}" data-al-vol><span class="al-volpct">${d.volPct}%</span></div>`
+        : "";
+
+    el.innerHTML = `
+      <div class="al-editor">
+        <div class="al-editor-head">
+          <button class="text-btn" data-al-back>← ${d.id ? "Alarms" : "Cancel"}</button>
+          <label class="al-chk ${d.enabled ? "on" : ""}" data-al-enabled>
+            <span class="al-box"></span><span>${d.enabled ? "Enabled" : "Disabled"}</span>
+          </label>
+        </div>
+
+        <div class="al-field">
+          <span class="al-lbl">Repeat</span>
+          <div class="al-days">${DAY_DEFS.map(
+            ([i, lbl]) => `<button class="al-day ${d.days[i] ? "on" : ""}" data-al-day="${i}">${lbl}</button>`,
+          ).join("")}</div>
+        </div>
+
+        <div class="al-field">
+          <span class="al-lbl">Time</span>
+          <div class="al-time">
+            <select data-al-hour>${hours.map((h) => `<option value="${h}" ${h === d.hour ? "selected" : ""}>${p2(h)}</option>`).join("")}</select>
+            <span>:</span>
+            <select data-al-min>${mins.map((m) => `<option value="${m}" ${m === d.min ? "selected" : ""}>${p2(m)}</option>`).join("")}</select>
+          </div>
+        </div>
+
+        <div class="al-field">
+          <span class="al-lbl">Media</span>
+          <div class="al-seg" data-al-mediaseg>
+            <button class="${d.mediaKind === "stream" ? "on" : ""}" data-al-media="stream">Stream</button>
+            <button class="${d.mediaKind === "playlist" ? "on" : ""}" data-al-media="playlist">Playlist</button>
+          </div>
+          ${mediaHtml}
+        </div>
+
+        <div class="al-field">
+          <span class="al-lbl">Speakers</span>
+          <div class="al-seg" data-al-spkseg>
+            <button class="${d.speakersMode === "asis" ? "on" : ""}" data-al-spkmode="asis">Leave as is</button>
+            <button class="${d.speakersMode === "set" ? "on" : ""}" data-al-spkmode="set">Join a set</button>
+          </div>
+          ${speakersHtml}
+        </div>
+
+        <div class="al-field">
+          <span class="al-lbl">Volume</span>
+          <div class="al-seg" data-al-volseg>
+            <button class="${d.volumeMode === "asis" ? "on" : ""}" data-al-volmode="asis">Leave as is</button>
+            <button class="${d.volumeMode === "set" ? "on" : ""}" data-al-volmode="set">Set to</button>
+          </div>
+          ${volHtml}
+        </div>
+
+        <div class="al-actions">
+          ${d.id ? `<button class="al-btn danger" data-al-editdel>Delete</button>` : ""}
+          <span class="spacer"></span>
+          <button class="al-btn" data-al-back2>Cancel</button>
+          <button class="al-btn primary" data-al-save>Save</button>
+        </div>
+      </div>`;
+
+    this._wireAlarmEditor(el, d);
+    if (d.mediaKind === "playlist") this._renderAlarmPicker(el.querySelector("[data-al-picker]"), d);
+  }
+
+  _wireAlarmEditor(el, d) {
+    const rerender = () => this._renderActiveTab();
+    el.querySelector("[data-al-back]")?.addEventListener("click", () => this._cancelAlarmEdit());
+    el.querySelector("[data-al-back2]")?.addEventListener("click", () => this._cancelAlarmEdit());
+    el.querySelector("[data-al-save]")?.addEventListener("click", () => this._saveAlarm());
+    el.querySelector("[data-al-editdel]")?.addEventListener("click", () => {
+      if (d.id) this._deleteAlarm(d.id);
+    });
+
+    el.querySelector("[data-al-enabled]")?.addEventListener("click", () => {
+      d.enabled = !d.enabled;
+      rerender();
+    });
+    el.querySelectorAll("[data-al-day]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const i = +b.dataset.alDay;
+        d.days[i] = !d.days[i];
+        b.classList.toggle("on", d.days[i]);
+      }),
+    );
+    el.querySelector("[data-al-hour]")?.addEventListener("change", (e) => (d.hour = +e.target.value));
+    el.querySelector("[data-al-min]")?.addEventListener("change", (e) => (d.min = +e.target.value));
+
+    el.querySelectorAll("[data-al-media]").forEach((b) =>
+      b.addEventListener("click", () => {
+        d.mediaKind = b.dataset.alMedia;
+        rerender();
+      }),
+    );
+    el.querySelector("[data-al-stream]")?.addEventListener("change", (e) => (d.streamId = e.target.value));
+    el.querySelector("[data-al-shuffle]")?.addEventListener("click", () => {
+      d.shuffle = !d.shuffle;
+      rerender();
+    });
+
+    el.querySelectorAll("[data-al-spkmode]").forEach((b) =>
+      b.addEventListener("click", () => {
+        d.speakersMode = b.dataset.alSpkmode;
+        rerender();
+      }),
+    );
+    el.querySelectorAll("[data-al-spk]").forEach((b) =>
+      b.addEventListener("click", () => {
+        const id = b.dataset.alSpk;
+        const i = d.speakerEntities.indexOf(id);
+        if (i >= 0) d.speakerEntities.splice(i, 1);
+        else d.speakerEntities.push(id);
+        b.classList.toggle("on", d.speakerEntities.includes(id));
+      }),
+    );
+
+    el.querySelectorAll("[data-al-volmode]").forEach((b) =>
+      b.addEventListener("click", () => {
+        d.volumeMode = b.dataset.alVolmode;
+        rerender();
+      }),
+    );
+    const vol = el.querySelector("[data-al-vol]");
+    if (vol) {
+      const pct = el.querySelector(".al-volpct");
+      vol.addEventListener("input", (e) => {
+        d.volPct = +e.target.value;
+        if (pct) pct.textContent = `${d.volPct}%`;
+      });
+    }
+  }
+
+  // Folder picker: navigate the library (folders only) and select the current
+  // directory as the playlist source. content_id "library" → "", "dir:<rel>/" → "<rel>".
+  _folderFromContentId(cid) {
+    if (!cid || cid === "library" || cid === "root") return "";
+    return cid.startsWith("dir:") ? cid.slice(4).replace(/\/$/, "") : "";
+  }
+
+  _renderAlarmPicker(container, d) {
+    if (!container) return;
+    const A = this._alarms;
+    if (!A.picker) A.picker = { id: "library", stack: [], cur: null, loading: false, error: "" };
+    const pk = A.picker;
+    const chosen = d.folder === "" ? "whole library" : d.folder;
+
+    if (pk.loading) {
+      container.innerHTML = `<div class="muted">Loading…</div>`;
+      return;
+    }
+    if (pk.error) {
+      container.innerHTML = `<div class="error">${esc(pk.error)}</div>`;
+      return;
+    }
+    if (!pk.cur) {
+      this._browseAlarmFolder("library", "library", []);
+      container.innerHTML = `<div class="muted">Loading…</div>`;
+      return;
+    }
+    const folders = (pk.cur.children || []).filter((c) => c.can_expand);
+    container.innerHTML = `
+      <div class="al-picker-head">
+        ${pk.stack.length ? `<button class="text-btn" data-al-pkup>← Back</button>` : ""}
+        <span class="al-chosen">Selected: <b>${esc(chosen)}</b></span>
+        <button class="al-btn" data-al-pkuse>Use this folder</button>
+      </div>
+      <div class="list">
+        ${
+          folders
+            .map(
+              (c) =>
+                `<button class="row" data-al-pkinto="${esc(c.media_content_id)}" data-type="${esc(c.media_content_type)}">
+              ${ICON_FOLDER}<span class="label">${esc(c.title)}</span>
+            </button>`,
+            )
+            .join("") || `<div class="muted">No sub-folders</div>`
+        }
+      </div>`;
+
+    container.querySelector("[data-al-pkup]")?.addEventListener("click", () => {
+      const prev = pk.stack.pop() || { id: "library", type: "library" };
+      this._browseAlarmFolder(prev.id, prev.type, pk.stack.slice());
+    });
+    container.querySelector("[data-al-pkuse]")?.addEventListener("click", () => {
+      d.folder = this._folderFromContentId(pk.cur.media_content_id);
+      this._renderActiveTab();
+    });
+    container.querySelectorAll("[data-al-pkinto]").forEach((b) =>
+      b.addEventListener("click", () => {
+        pk.stack.push({ id: pk.cur.media_content_id, type: pk.cur.media_content_type });
+        this._browseAlarmFolder(b.dataset.alPkinto, b.dataset.type, pk.stack.slice());
+      }),
+    );
+  }
+
+  async _browseAlarmFolder(contentId, contentType, stack) {
+    const pk = this._alarms.picker;
+    pk.loading = true;
+    pk.error = "";
+    const box = this.shadowRoot?.querySelector("[data-al-picker]");
+    if (box) box.innerHTML = `<div class="muted">Loading…</div>`;
+    try {
+      const res = await this._browseWS(contentId, contentType);
+      pk.cur = res;
+      pk.stack = stack;
+    } catch (err) {
+      pk.error = err.message || String(err);
+    }
+    pk.loading = false;
+    // Re-render only the picker sub-area (the editor form is untouched).
+    if (this._tab === "alarms" && this._alarms.editing?.mediaKind === "playlist") {
+      this._renderAlarmPicker(this.shadowRoot?.querySelector("[data-al-picker]"), this._alarms.editing);
+    }
+  }
+
+  async _saveAlarm() {
+    const d = this._alarms.editing;
+    if (!d) return;
+    if (d.mediaKind === "stream" && !d.streamId) {
+      this._alarms.error = "Choose a stream";
+      return void this._renderActiveTab();
+    }
+    const alarm = {
+      id: d.id || undefined,
+      enabled: d.enabled,
+      days: d.days,
+      hour: d.hour,
+      min: d.min,
+      media:
+        d.mediaKind === "stream"
+          ? { kind: "stream", streamId: d.streamId }
+          : { kind: "playlist", folder: d.folder, shuffle: d.shuffle },
+      speakers: d.speakersMode === "set" ? { mode: "set", entities: d.speakerEntities } : { mode: "asis" },
+      volume: d.volumeMode === "set" ? { mode: "set", level: d.volPct / 100 } : { mode: "asis" },
+    };
+    try {
+      await this._hass.connection.sendMessagePromise({
+        type: "ondaire/alarm/set",
+        entity_id: this._config.entity,
+        alarm,
+      });
+    } catch (err) {
+      this._alarms.error = err.message || String(err);
+      return void this._renderActiveTab();
+    }
+    this._alarms.editing = null;
+    this._alarms.picker = null;
+    this._alarms.items = null; // force refresh
+    this._renderActiveTab();
+  }
+
+  async _deleteAlarm(id) {
+    try {
+      await this._hass.connection.sendMessagePromise({
+        type: "ondaire/alarm/delete",
+        entity_id: this._config.entity,
+        id,
+      });
+    } catch (err) {
+      this._alarms.error = err.message || String(err);
+    }
+    this._alarms.editing = null;
+    this._alarms.items = null;
+    this._renderActiveTab();
   }
 }
 

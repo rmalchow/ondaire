@@ -124,6 +124,55 @@ type Snapshot struct {
 	Nodes         []NodeView         `json:"nodes"`
 	Groups        []GroupView        `json:"groups"`
 	StreamPresets []StreamPresetView `json:"streamPresets,omitempty"` // cluster-wide saved HTTP stream presets
+	Alarms        []AlarmView        `json:"alarms,omitempty"`        // per-room scheduled playback (D-alarm)
+}
+
+// AlarmMedia is what an alarm plays: a saved stream preset, or a folder of local
+// files ("playlist") optionally shuffled. Exactly one of StreamID/Folder is used,
+// selected by Kind ("stream"|"playlist").
+type AlarmMedia struct {
+	Kind     string `json:"kind"`               // "stream" | "playlist"
+	StreamID string `json:"streamId,omitempty"` // preset id, when Kind=="stream"
+	Folder   string `json:"folder,omitempty"`   // media-root-relative dir, when Kind=="playlist"
+	Shuffle  bool   `json:"shuffle,omitempty"`  // shuffle the folder's files, playlist only
+}
+
+// AlarmSpeakers selects which speakers the alarm plays on. "asis" keeps the
+// room's current membership; "set" joins the listed nodes into the room first.
+type AlarmSpeakers struct {
+	Mode  string  `json:"mode"`            // "asis" | "set"
+	Nodes []id.ID `json:"nodes,omitempty"` // speakers to join, when Mode=="set"
+}
+
+// AlarmVolume sets the room volume at fire time. "asis" leaves each speaker's
+// volume untouched; "set" applies Level (0.0–1.0) to every room member.
+type AlarmVolume struct {
+	Mode  string  `json:"mode"`            // "asis" | "set"
+	Level float64 `json:"level,omitempty"` // 0.0–1.0, when Mode=="set"
+}
+
+// AlarmSpec is the writable part of an alarm (POST /api/alarms body / the stored
+// record's payload). Room is the target group == master id (D44). Days is indexed
+// by weekday, 0=Sunday..6=Saturday, matching time.Weekday.
+type AlarmSpec struct {
+	Room     id.ID         `json:"room"`
+	Enabled  bool          `json:"enabled"`
+	Days     [7]bool       `json:"days"`
+	Hour     int           `json:"hour"` // 0–23
+	Min      int           `json:"min"`  // 0–59
+	Media    AlarmMedia    `json:"media"`
+	Speakers AlarmSpeakers `json:"speakers"`
+	Volume   AlarmVolume   `json:"volume"`
+}
+
+// AlarmView is one alarm resolved for the UI: its spec plus the derived human
+// Label ("mon,tue,fri 16:00") and the materialized next execution (unix seconds,
+// 0 == never / disabled).
+type AlarmView struct {
+	ID string `json:"id"`
+	AlarmSpec
+	Label    string `json:"label"`
+	NextUnix int64  `json:"nextUnix"`
 }
 
 // NodeView is one node record resolved with liveness and observed addrs.

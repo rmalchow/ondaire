@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"ondaire/internal/alarm"
 	"ondaire/internal/contracts"
 	"ondaire/internal/id"
 )
@@ -70,7 +71,33 @@ func (c *Cluster) Snapshot() contracts.Snapshot {
 		return presets[i].ID < presets[j].ID
 	})
 
-	return contracts.Snapshot{Nodes: nodes, Groups: groups, StreamPresets: presets}
+	now := c.clock()
+	alarms := make([]contracts.AlarmView, 0, len(doc.Alarms))
+	for aid, r := range doc.Alarms {
+		if r.Deleted {
+			continue
+		}
+		v := contracts.AlarmView{ID: aid.String(), AlarmSpec: r.AlarmSpec}
+		v.Speakers.Nodes = append([]id.ID(nil), r.Speakers.Nodes...)
+		v.Label = alarm.Label(r.AlarmSpec)
+		if r.Enabled {
+			if next := alarm.NextExecution(r.AlarmSpec, now); !next.IsZero() {
+				v.NextUnix = next.Unix()
+			}
+		}
+		alarms = append(alarms, v)
+	}
+	sort.Slice(alarms, func(i, j int) bool {
+		if alarms[i].Hour != alarms[j].Hour {
+			return alarms[i].Hour < alarms[j].Hour
+		}
+		if alarms[i].Min != alarms[j].Min {
+			return alarms[i].Min < alarms[j].Min
+		}
+		return alarms[i].ID < alarms[j].ID
+	})
+
+	return contracts.Snapshot{Nodes: nodes, Groups: groups, StreamPresets: presets, Alarms: alarms}
 }
 
 func nodeView(nid id.ID, r *NodeRecord, alive map[id.ID]bool, seen map[id.ID]int64, nowUnix int64) contracts.NodeView {

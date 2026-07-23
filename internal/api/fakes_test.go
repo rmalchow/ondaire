@@ -29,6 +29,8 @@ type fakeCluster struct {
 	patched             []id.ID
 	forgot              []id.ID
 	forgetErr           error
+	setAlarms           []contracts.AlarmSpec
+	deletedAlarms       []id.ID
 }
 
 type observeCall struct {
@@ -113,6 +115,22 @@ func (f *fakeCluster) SetStreamPreset(pid id.ID, name, url string, auth *contrac
 }
 
 func (f *fakeCluster) DeleteStreamPreset(pid id.ID) {}
+
+func (f *fakeCluster) SetAlarm(aid id.ID, spec contracts.AlarmSpec) id.ID {
+	if aid.IsZero() {
+		aid = id.New()
+	}
+	f.mu.Lock()
+	f.setAlarms = append(f.setAlarms, spec)
+	f.mu.Unlock()
+	return aid
+}
+
+func (f *fakeCluster) DeleteAlarm(aid id.ID) {
+	f.mu.Lock()
+	f.deletedAlarms = append(f.deletedAlarms, aid)
+	f.mu.Unlock()
+}
 
 func (f *fakeCluster) ForgetNode(nid id.ID) error {
 	f.mu.Lock()

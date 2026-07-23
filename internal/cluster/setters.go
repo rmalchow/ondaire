@@ -401,6 +401,68 @@ func (c *Cluster) StreamPreset(pid id.ID) (StreamPresetRecord, bool) {
 	return *cloneStreamPreset(r), true
 }
 
+// SetAlarm creates (zero aid) or updates a per-room alarm (LWW, any writer;
+// persisted on every node, like stream presets). Returns the alarm id. spec is
+// stored verbatim; the caller (api) validates and normalizes it. Speakers.Nodes is
+// deep-copied so the doc never aliases the caller's slice.
+func (c *Cluster) SetAlarm(aid id.ID, spec contracts.AlarmSpec) id.ID {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return aid
+	}
+	if aid.IsZero() {
+		aid = id.New()
+	}
+	var ver uint64
+	if cur := c.doc.Alarms[aid]; cur != nil {
+		ver = cur.Version
+	}
+	spec.Speakers.Nodes = append([]id.ID(nil), spec.Speakers.Nodes...)
+	rec := &AlarmRecord{
+		AlarmSpec: spec,
+		Version:   ver + 1,
+		UpdatedAt: c.clock().Unix(),
+		Writer:    c.self,
+	}
+	c.doc.Alarms[aid] = rec
+	snap := cloneAlarm(rec)
+	c.mu.Unlock()
+	c.enqueueBroadcast(kindAlarm, aid, delta{Group: aid, Alarm: snap})
+	c.markDirty()
+	c.notify()
+	return aid
+}
+
+// DeleteAlarm soft-deletes an alarm (a higher-versioned Deleted record wins by
+// LWW and is filtered from the snapshot).
+func (c *Cluster) DeleteAlarm(aid id.ID) {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	cur := c.doc.Alarms[aid]
+	if cur == nil {
+		c.mu.Unlock()
+		return
+	}
+	rec := &AlarmRecord{
+		AlarmSpec: cur.AlarmSpec,
+		Deleted:   true,
+		Version:   cur.Version + 1,
+		UpdatedAt: c.clock().Unix(),
+		Writer:    c.self,
+	}
+	rec.Speakers.Nodes = append([]id.ID(nil), cur.Speakers.Nodes...)
+	c.doc.Alarms[aid] = rec
+	snap := cloneAlarm(rec)
+	c.mu.Unlock()
+	c.enqueueBroadcast(kindAlarm, aid, delta{Group: aid, Alarm: snap})
+	c.markDirty()
+	c.notify()
+}
+
 // Observe records that we saw `peer` sending from IP `ip` now (§3.1). Fed by the
 // HTTP layer and gossip events. Updates our own observed map; re-broadcasts at
 // most once per observeBroadcastInterval per (peer, ip) to avoid churn.

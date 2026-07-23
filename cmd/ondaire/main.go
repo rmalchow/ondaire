@@ -29,6 +29,7 @@ import (
 	"syscall"
 	"time"
 
+	"ondaire/internal/alarm"
 	"ondaire/internal/api"
 	"ondaire/internal/audio"
 	"ondaire/internal/clock"
@@ -909,6 +910,30 @@ func runCombined(ctx context.Context, opt options, cfg *config.Config, base *slo
 
 	go engine.Run(ctx)
 	stack.push("engine", func(context.Context) error { return engine.Close() })
+
+	// Alarm scheduler (D-alarm): fires per-room scheduled playback. Alarms are
+	// replicated to every node but keyed by room == master id, so this node's
+	// scheduler only fires alarms for the group THIS node masters — exactly once
+	// cluster-wide. Playlist folders expand against this node's own media library.
+	alarmSched := alarm.New(alarm.Params{
+		Cluster: cl,
+		Player:  engine,
+		MediaFiles: func() []string {
+			files, ferr := mediaLister.List()
+			if ferr != nil {
+				base.Warn("alarm: media list failed", "err", ferr)
+				return nil
+			}
+			out := make([]string, 0, len(files))
+			for _, f := range files {
+				out = append(out, f.Path)
+			}
+			return out
+		},
+		Log: base,
+	})
+	go alarmSched.Run(ctx)
+	stack.push("alarm-scheduler", func(context.Context) error { return alarmSched.Close() })
 
 	// Spotify bridge manager (D57): start the default Connect device ("ondaire
 	// <node>", the legacy auto-switch behavior) plus one go-librespot bridge per

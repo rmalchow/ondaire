@@ -17,6 +17,7 @@ const (
 	kindSettings     byte = 's' // one settings entry
 	kindTombstone    byte = 't' // one node tombstone (operator delete, keyed by node id in Group)
 	kindStreamPreset byte = 'r' // one stream preset ('r' for radio; keyed by preset id in Group)
+	kindAlarm        byte = 'a' // one alarm entry (keyed by alarm id in Group)
 )
 
 // delta is the JSON body of a single-record broadcast: exactly one of the
@@ -30,6 +31,7 @@ type delta struct {
 	Settings  *GroupSettingsRecord `json:"settings,omitempty"`
 	Tombstone *TombstoneRecord     `json:"tombstone,omitempty"`
 	Preset    *StreamPresetRecord  `json:"preset,omitempty"` // map key (preset id) in Group, for kindStreamPreset
+	Alarm     *AlarmRecord         `json:"alarm,omitempty"`  // map key (alarm id) in Group, for kindAlarm
 }
 
 var errBadDelta = errors.New("cluster: empty delta payload")

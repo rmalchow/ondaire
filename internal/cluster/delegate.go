@@ -62,6 +62,9 @@ func (d *delegate) NotifyMsg(msg []byte) {
 	case kindStreamPreset:
 		changed = c.doc.mergeStreamPreset(dl.Group, dl.Preset)
 		persist = changed // presets persist on every node, like group names
+	case kindAlarm:
+		changed = c.doc.mergeAlarm(dl.Group, dl.Alarm)
+		persist = changed // alarms persist on every node, like presets
 	}
 	c.mu.Unlock()
 	if persist {

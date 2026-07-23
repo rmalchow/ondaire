@@ -143,6 +143,45 @@ type StreamPresetDeleteReq struct {
 	ID string `json:"id"`
 }
 
+// --- POST /api/alarms (create/update) --------------------------------------
+// Body is the alarm spec plus an optional id (empty == create). Days is indexed
+// by weekday 0=Sunday..6=Saturday. media.kind is "stream" (media.streamId) or
+// "playlist" (media.folder + media.shuffle). speakers.mode / volume.mode are
+// "asis" or "set".
+type AlarmReq struct {
+	ID       string           `json:"id,omitempty"`
+	Room     string           `json:"room"` // 32-hex master/group id
+	Enabled  bool             `json:"enabled"`
+	Days     [7]bool          `json:"days"`
+	Hour     int              `json:"hour"`
+	Min      int              `json:"min"`
+	Media    AlarmMediaDTO    `json:"media"`
+	Speakers AlarmSpeakersDTO `json:"speakers"`
+	Volume   AlarmVolumeDTO   `json:"volume"`
+}
+
+type AlarmMediaDTO struct {
+	Kind     string `json:"kind"`
+	StreamID string `json:"streamId,omitempty"`
+	Folder   string `json:"folder,omitempty"`
+	Shuffle  bool   `json:"shuffle,omitempty"`
+}
+
+type AlarmSpeakersDTO struct {
+	Mode  string   `json:"mode"`
+	Nodes []string `json:"nodes,omitempty"` // 32-hex node ids
+}
+
+type AlarmVolumeDTO struct {
+	Mode  string  `json:"mode"`
+	Level float64 `json:"level,omitempty"`
+}
+
+// --- POST /api/alarms/delete -----------------------------------------------
+type AlarmDeleteReq struct {
+	ID string `json:"id"`
+}
+
 // --- POST /api/play (§6, §9.1) ---------------------------------------------
 // Body is {uri}; back-compat {file} folds to a "file:" URI. uri wins.
 type PlayReq struct {

@@ -4,6 +4,7 @@
   // snapshot never returns them, so edit pre-fills name/url + auth scheme but the
   // secret inputs start blank; leaving them blank on save keeps the stored secret.
   import { setStreamPreset, deleteStreamPreset } from "../lib/api.js";
+  import { portal } from "../lib/portal.js";
 
   let { preset = null, onclose } = $props();
 
@@ -62,6 +63,7 @@
 
 <div
   class="backdrop"
+  use:portal
   role="button"
   tabindex="-1"
   aria-label="close"

@@ -35,6 +35,11 @@ type Cluster interface {
 	SetStreamPreset(pid id.ID, name, url string, auth *contracts.StreamAuth) id.ID
 	// DeleteStreamPreset soft-deletes a stream preset cluster-wide.
 	DeleteStreamPreset(pid id.ID)
+	// SetAlarm creates (zero aid) or updates a per-room scheduled-playback alarm;
+	// returns the alarm id. Replicated + persisted like stream presets.
+	SetAlarm(aid id.ID, spec contracts.AlarmSpec) id.ID
+	// DeleteAlarm soft-deletes an alarm cluster-wide.
+	DeleteAlarm(aid id.ID)
 	// ForgetNode deletes an OFFLINE node (tombstone + purge references); errors if
 	// the node is self or currently online (POST /api/node/forget).
 	ForgetNode(nid id.ID) error

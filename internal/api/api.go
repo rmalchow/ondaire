@@ -102,6 +102,8 @@ func New(cfg Config) *Server {
 	g.POST("/group/name", s.handleGroupName)
 	g.POST("/stream/presets", s.handleStreamPresetSet)
 	g.POST("/stream/presets/delete", s.handleStreamPresetDelete)
+	g.POST("/alarms", s.handleAlarmSet)
+	g.POST("/alarms/delete", s.handleAlarmDelete)
 	g.POST("/play", s.handlePlay)
 	g.GET("/queue", s.handleQueueList)
 	g.POST("/queue", s.handleEnqueue)

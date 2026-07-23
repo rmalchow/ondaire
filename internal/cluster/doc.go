@@ -13,6 +13,7 @@ type Document struct {
 	Settings      map[id.ID]*GroupSettingsRecord `json:"settings"`                // per-group settings
 	Tombstones    map[id.ID]*TombstoneRecord     `json:"tombstones,omitempty"`    // operator-deleted nodes (D-del)
 	StreamPresets map[id.ID]*StreamPresetRecord  `json:"streamPresets,omitempty"` // cluster-wide saved HTTP stream presets (LWW, any writer)
+	Alarms        map[id.ID]*AlarmRecord         `json:"alarms,omitempty"`        // per-room scheduled playback (LWW, any writer)
 }
 
 // TombstoneRecord marks a node id as deleted up to KilledVersion. It is a
@@ -36,6 +37,7 @@ func newDocument() *Document {
 		Settings:      map[id.ID]*GroupSettingsRecord{},
 		Tombstones:    map[id.ID]*TombstoneRecord{},
 		StreamPresets: map[id.ID]*StreamPresetRecord{},
+		Alarms:        map[id.ID]*AlarmRecord{},
 	}
 }
 
@@ -118,6 +120,28 @@ func cloneStreamPreset(r *StreamPresetRecord) *StreamPresetRecord {
 		a := *r.Auth
 		cp.Auth = &a
 	}
+	return &cp
+}
+
+// AlarmRecord — a per-room scheduled-playback entry (LWW, any writer), keyed by a
+// generated id and, like stream presets, persisted by every node and exempt from
+// purge. Delete is a soft-delete (Deleted=true at a higher version wins by LWW and
+// is filtered from the snapshot). The schedule + media/speakers/volume payload is
+// the shared contracts.AlarmSpec (embedded, its fields promote into this record's
+// JSON). Room is the target group == master id (D44).
+type AlarmRecord struct {
+	contracts.AlarmSpec
+	Deleted   bool   `json:"deleted,omitempty"`
+	Version   uint64 `json:"version"`
+	UpdatedAt int64  `json:"updatedAt"`
+	Writer    id.ID  `json:"writer"`
+}
+
+// cloneAlarm deep-copies an alarm record, including the Speakers.Nodes slice, so
+// replicas/snapshots never alias the writer's backing array.
+func cloneAlarm(r *AlarmRecord) *AlarmRecord {
+	cp := *r
+	cp.Speakers.Nodes = append([]id.ID(nil), r.Speakers.Nodes...)
 	return &cp
 }
 
@@ -283,6 +307,18 @@ func (d *Document) mergeStreamPreset(pid id.ID, r *StreamPresetRecord) bool {
 	return true
 }
 
+func (d *Document) mergeAlarm(aid id.ID, r *AlarmRecord) bool {
+	if r == nil {
+		return false
+	}
+	cur, ok := d.Alarms[aid]
+	if ok && !versionedLater(cur.Version, cur.Writer, r.Version, r.Writer) {
+		return false
+	}
+	d.Alarms[aid] = cloneAlarm(r)
+	return true
+}
+
 func (d *Document) mergeSettings(g id.ID, r *GroupSettingsRecord) bool {
 	if r == nil {
 		return false
@@ -347,6 +383,12 @@ func (d *Document) mergeAllTracked(self id.ID, remote *Document) (changed, looku
 		if d.mergeStreamPreset(pid, r) {
 			changed = true
 			lookupChanged = true // presets persist on every node, like group names
+		}
+	}
+	for aid, r := range remote.Alarms {
+		if d.mergeAlarm(aid, r) {
+			changed = true
+			lookupChanged = true // alarms persist on every node, like presets
 		}
 	}
 	return changed, lookupChanged
@@ -427,6 +469,9 @@ func (d *Document) clone() *Document {
 	}
 	for k, v := range d.StreamPresets {
 		out.StreamPresets[k] = cloneStreamPreset(v)
+	}
+	for k, v := range d.Alarms {
+		out.Alarms[k] = cloneAlarm(v)
 	}
 	return out
 }

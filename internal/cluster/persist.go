@@ -36,6 +36,9 @@ type clusterState struct {
 	// map these are persisted by EVERY node (not self-keyed), so a restarting node
 	// still knows the library before gossip re-converges.
 	StreamPresets map[id.ID]*StreamPresetRecord `json:"streamPresets,omitempty"`
+	// Alarms persists the per-room scheduled-playback entries, on every node like
+	// stream presets, so a restarting room master re-arms its alarms immediately.
+	Alarms map[id.ID]*AlarmRecord `json:"alarms,omitempty"`
 }
 
 // snapshotState clones the doc's override-names map and this node's OWN settings
@@ -55,6 +58,12 @@ func (c *Cluster) snapshotState() clusterState {
 		st.StreamPresets = make(map[id.ID]*StreamPresetRecord, len(c.doc.StreamPresets))
 		for k, v := range c.doc.StreamPresets {
 			st.StreamPresets[k] = cloneStreamPreset(v) // persisted by every node, includes soft-deletes
+		}
+	}
+	if len(c.doc.Alarms) > 0 {
+		st.Alarms = make(map[id.ID]*AlarmRecord, len(c.doc.Alarms))
+		for k, v := range c.doc.Alarms {
+			st.Alarms[k] = cloneAlarm(v) // persisted by every node, includes soft-deletes
 		}
 	}
 	// D47: persist only the self-keyed settings record (this node's own group
@@ -95,6 +104,9 @@ func (s clusterState) into(doc *Document) {
 	}
 	for pid, r := range s.StreamPresets {
 		doc.mergeStreamPreset(pid, r)
+	}
+	for aid, r := range s.Alarms {
+		doc.mergeAlarm(aid, r)
 	}
 }
 

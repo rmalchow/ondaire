@@ -420,6 +420,59 @@ class OndaireMediaPlayer(CoordinatorEntity[OndaireCoordinator], MediaPlayerEntit
             await self._call(self.coordinator.client.enqueue(self._target, uris))
         return len(uris)
 
+    # --- alarms (driven by the card's Alarms tab via websocket) --------------
+    def _node_entity_maps(self) -> tuple[dict[str, str], dict[str, str]]:
+        """(node_id -> HA entity_id, HA entity_id -> node_id) for the cluster's
+        players, so the card can speak in HA entity ids while the alarm API speaks
+        in ondaire node ids."""
+        node_to_entity: dict[str, str] = {}
+        entity_to_node: dict[str, str] = {}
+        for node_id, ent in self.coordinator.entities.items():
+            eid = getattr(ent, "entity_id", None)
+            if eid:
+                node_to_entity[node_id] = eid
+                entity_to_node[eid] = node_id
+        return node_to_entity, entity_to_node
+
+    async def async_alarm_list(self) -> list[dict]:
+        """This room's alarms, with each alarm's speaker node ids also resolved to
+        HA entity ids (speakerEntities) so the card can pre-select them."""
+        cluster = await self.coordinator.client.get_cluster()
+        alarms = (cluster or {}).get("alarms") or []
+        node_to_entity, _ = self._node_entity_maps()
+        out: list[dict] = []
+        for a in alarms:
+            if not isinstance(a, dict) or a.get("room") != self._target:
+                continue
+            nodes = (a.get("speakers") or {}).get("nodes") or []
+            a = dict(a)
+            a["speakerEntities"] = [node_to_entity[n] for n in nodes if n in node_to_entity]
+            out.append(a)
+        return out
+
+    async def async_alarm_set(self, alarm: dict) -> dict:
+        """Create/update an alarm for THIS room. The card sends speakers as HA
+        entity ids (speakers.entities); we inject room and map them to node ids."""
+        spec = dict(alarm)
+        spec["room"] = self._target
+        speakers = dict(spec.get("speakers") or {})
+        if speakers.get("mode") == "set":
+            _, entity_to_node = self._node_entity_maps()
+            nodes = [
+                entity_to_node[e]
+                for e in (speakers.get("entities") or [])
+                if e in entity_to_node
+            ]
+            spec["speakers"] = {"mode": "set", "nodes": nodes}
+        else:
+            spec["speakers"] = {"mode": "asis"}
+        # OndaireApiError propagates to the websocket handler, which maps it to a
+        # ws error (same pattern as the queue commands).
+        return await self.coordinator.client.set_alarm(spec)
+
+    async def async_alarm_delete(self, alarm_id: str) -> None:
+        await self._call(self.coordinator.client.delete_alarm(alarm_id))
+
     async def async_search_list(self, query: str) -> list[dict]:
         """Search this room's library for the card: matching folders first
         (derived from the flat path list — the server search is file-only), then

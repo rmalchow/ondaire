@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
 
 from homeassistant.components.media_player import (
@@ -269,7 +271,28 @@ class OndaireMediaPlayer(CoordinatorEntity[OndaireCoordinator], MediaPlayerEntit
         # members unconditionally and uses capabilities only for addable nodes.
         node = self._node
         is_player = bool(node) and (node.playback_node or node.playback_capable)
-        return {"ondaire_playback": is_player}
+        attrs: dict[str, Any] = {"ondaire_playback": is_player}
+        # Push signals for the card's Queue / Alarms tabs: both ride the state
+        # object, so a pushed snapshot re-renders them exactly like now-playing.
+        # queue_rev bumps on every queue change (add/remove/reorder/advance);
+        # alarms_rev digests THIS room's alarms so any add/remove/edit (fetched
+        # in full over REST) triggers a refresh without a poll.
+        grp = self._group
+        if grp:
+            attrs["ondaire_queue_rev"] = grp.playback.queue_rev
+        attrs["ondaire_alarms_rev"] = self._alarms_rev()
+        return attrs
+
+    def _alarms_rev(self) -> str:
+        """A stable digest of this room's alarms that changes on any edit."""
+        snap = self.coordinator.data
+        if not snap:
+            return ""
+        alarms = sorted(snap.alarms_for(self._target), key=lambda a: a.get("id", ""))
+        if not alarms:
+            return ""
+        payload = json.dumps(alarms, sort_keys=True, separators=(",", ":"), default=str)
+        return hashlib.sha1(payload.encode()).hexdigest()[:16]
 
     @property
     def group_members(self) -> list[str] | None:

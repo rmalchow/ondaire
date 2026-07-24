@@ -45,6 +45,9 @@ class Playback:
     transport: str = ""
     seekable: bool = False
     queue_len: int = 0
+    # Monotonic marker bumped on every queue change (add/remove/reorder/advance).
+    # The queue items themselves are not gossiped — watch this and pull on demand.
+    queue_rev: int = 0
     metadata: TrackMetadata | None = None
 
     @classmethod
@@ -59,6 +62,7 @@ class Playback:
             transport=d.get("transport", ""),
             seekable=bool(d.get("seekable", False)),
             queue_len=int(d.get("queueLen", 0) or 0),
+            queue_rev=int(d.get("queueRev", 0) or 0),
             metadata=TrackMetadata.from_json(md) if isinstance(md, dict) else None,
         )
 
@@ -173,6 +177,10 @@ class Snapshot:
     nodes: tuple[NodeView, ...] = ()
     groups: tuple[GroupView, ...] = ()
     stream_presets: tuple[StreamPreset, ...] = ()
+    # Alarms (contracts.AlarmView) are kept RAW: the card fetches full alarm
+    # detail over REST on demand, so the snapshot only needs them to detect
+    # change and push a live refresh — a typed mirror would be dead weight.
+    alarms: tuple[dict, ...] = ()
 
     @classmethod
     def from_json(cls, d: dict) -> "Snapshot":
@@ -182,7 +190,12 @@ class Snapshot:
             stream_presets=tuple(
                 StreamPreset.from_json(s) for s in (d.get("streamPresets") or [])
             ),
+            alarms=tuple(a for a in (d.get("alarms") or []) if isinstance(a, dict)),
         )
+
+    def alarms_for(self, room: str) -> list[dict]:
+        """This room's alarms (room == master id, D44)."""
+        return [a for a in self.alarms if a.get("room") == room]
 
     def node(self, node_id: str) -> NodeView | None:
         """Return the node record for node_id, or None."""

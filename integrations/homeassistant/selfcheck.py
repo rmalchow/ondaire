@@ -28,12 +28,17 @@ RAW = {
          "playback": {"state": "idle"}},
         {"id": "a" * 32, "master": "a" * 32, "members": ["a" * 32, "c" * 32],
          "playback": {"state": "playing", "uri": "file:x/y.flac",
-                      "positionSec": 12.5, "seekable": True,
+                      "positionSec": 12.5, "seekable": True, "queueLen": 3,
+                      "queueRev": 7,
                       "metadata": {"title": "T", "artist": "A", "hasArt": True,
                                    "durationSec": 200}}},
     ],
     "streamPresets": [{"id": "p1", "name": "Radio", "url": "http://r/s",
                        "hasAuth": True, "authScheme": "basic"}],
+    "alarms": [
+        {"id": "al1", "room": "a" * 32, "enabled": True, "nextUnix": 111},
+        {"id": "al2", "room": "b" * 32, "enabled": False, "nextUnix": 0},
+    ],
 }
 
 
@@ -92,6 +97,18 @@ def main() -> None:
 
     # presets carry the secret-free auth signal only
     assert snap.stream_presets[0].has_auth and snap.stream_presets[0].auth_scheme == "basic"
+
+    # queue change-signals for the card's live Queue tab
+    assert grp is not None
+    playing = snap.group_of("a" * 32)
+    assert playing.playback.queue_len == 3 and playing.playback.queue_rev == 7
+
+    # alarms are kept raw and filtered per room for the card's live Alarms tab
+    assert len(snap.alarms) == 2
+    a_alarms = snap.alarms_for("a" * 32)
+    assert len(a_alarms) == 1 and a_alarms[0]["id"] == "al1"
+    assert snap.alarms_for("b" * 32)[0]["id"] == "al2"
+    assert snap.alarms_for("z" * 32) == []
 
     print("selfcheck OK")
 

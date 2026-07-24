@@ -254,9 +254,9 @@ class OndaireCard extends HTMLElement {
       query: "", results: null, searching: false, searchErr: "",
     };
     this._streams = { items: null, loading: false, error: "" };
-    this._queue = { items: null, loading: false, error: "", forUri: null };
+    this._queue = { items: null, loading: false, error: "", forUri: null, forRev: null };
     this._alarms = {
-      items: null, loading: false, error: "",
+      items: null, loading: false, error: "", forRev: null,
       editing: null, // null = list; else a draft object being edited
       presets: null, // cached stream presets for the editor's picker
       picker: null, // folder-picker nav state while editing a playlist alarm
@@ -315,6 +315,8 @@ class OndaireCard extends HTMLElement {
       a.media_duration,
       a.entity_picture,
       a.ondaire_playback,
+      a.ondaire_queue_rev,
+      a.ondaire_alarms_rev,
       (a.group_members || []).join(","),
     ].join("~");
   }
@@ -484,6 +486,18 @@ class OndaireCard extends HTMLElement {
       this._renderMini();
     } else if (first || this._tab === "players") {
       this._renderActiveTab();
+    } else if (this._tab === "queue") {
+      // Live-refresh the queue when the track advanced or its length changed.
+      // Gated on those fields alone so an unrelated state change (e.g. volume)
+      // never refetches and resets the scroll position.
+      const uri = a.media_content_id || "";
+      const rev = a.ondaire_queue_rev ?? null;
+      if (this._queue.forUri !== uri || this._queue.forRev !== rev) this._fetchQueue();
+    } else if (this._tab === "alarms" && !this._alarms.editing) {
+      // Live-refresh alarms when this room's alarm digest changed (add/edit/
+      // delete/fire), but never mid-edit — that would clobber the draft.
+      const rev = a.ondaire_alarms_rev ?? null;
+      if (this._alarms.forRev !== rev) this._fetchAlarms();
     }
   }
 
@@ -1013,8 +1027,10 @@ class OndaireCard extends HTMLElement {
   _renderQueue(el) {
     const q = this._queue;
     const curUri = this._stateObj?.attributes.media_content_id || "";
-    // Refetch when the now-playing track changed since the last queue load.
-    if (q.items !== null && q.forUri !== curUri && !q.loading) {
+    const curRev = this._stateObj?.attributes.ondaire_queue_rev ?? null;
+    // Refetch when the now-playing track changed or the queue was mutated since
+    // the last load (covers a switch INTO this tab with a stale cache).
+    if (q.items !== null && (q.forUri !== curUri || q.forRev !== curRev) && !q.loading) {
       q.items = null;
     }
     if (q.loading) return void (el.innerHTML = `<div class="muted">Loading…</div>`);
@@ -1065,6 +1081,7 @@ class OndaireCard extends HTMLElement {
     q.loading = true;
     q.error = "";
     q.forUri = this._stateObj?.attributes.media_content_id || "";
+    q.forRev = this._stateObj?.attributes.ondaire_queue_rev ?? null;
     if (this._tab === "queue") this._renderActiveTab();
     try {
       const res = await this._hass.connection.sendMessagePromise({
@@ -1097,6 +1114,11 @@ class OndaireCard extends HTMLElement {
   _renderAlarms(el) {
     const A = this._alarms;
     if (A.editing) return this._renderAlarmEditor(el);
+    const curRev = this._stateObj?.attributes.ondaire_alarms_rev ?? null;
+    // Refetch on a switch INTO this tab when the digest moved since last load.
+    if (A.items !== null && A.forRev !== curRev && !A.loading) {
+      A.items = null;
+    }
     if (A.loading) return void (el.innerHTML = `<div class="muted">Loading…</div>`);
     if (A.error) {
       el.innerHTML = `<div class="error">${esc(A.error)}</div><button class="text-btn" data-al-retry>Retry</button>`;
@@ -1195,6 +1217,7 @@ class OndaireCard extends HTMLElement {
     const A = this._alarms;
     A.loading = true;
     A.error = "";
+    A.forRev = this._stateObj?.attributes.ondaire_alarms_rev ?? null;
     if (this._tab === "alarms" && !A.editing) this._renderActiveTab();
     try {
       const res = await this._hass.connection.sendMessagePromise({

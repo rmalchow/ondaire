@@ -239,7 +239,7 @@ export const content = {
         tag: "diy",
         title: "ESP32 player",
         body:
-          "Turn a PSRAM-equipped ESP32 + an I2S DAC into a real ondaire player: it shows up in the cluster, joins any group, and plays in lock-step like every other room — flashed straight from your browser, no toolchain. Tested on the ESP32-S3 Super Mini and Waveshare ESP32-S3-Zero with a PCM5102A DAC.",
+          "Turn a PSRAM-equipped ESP32 + an I2S DAC into a real ondaire player: it shows up in the cluster, joins any group, and plays in lock-step like every other room — flashed straight from your browser, no toolchain. Tested on the ESP32-S3 Super Mini and Waveshare ESP32-S3-Zero with a PCM5102A DAC, and on the all-in-one Sonocotta Amped-ESP32-S3 and Amped-ESP32-S3-Plus.",
         cta: { label: "Open the browser flasher", href: "flash.html" },
       },
       {
@@ -544,7 +544,7 @@ export const content = {
       badge: "DIY",
       title: "ESP32 players",
       body:
-        "Turn a PSRAM-equipped ESP32 + an I2S DAC into a real ondaire player: it shows up in the cluster, joins any group, and plays in lock-step like every other room — flashed straight from your browser, no toolchain. Tested on the ESP32-S3 Super Mini and the Waveshare ESP32-S3-Zero (both PSRAM) with a PCM5102A DAC.",
+        "Turn a PSRAM-equipped ESP32 + an I2S DAC into a real ondaire player: it shows up in the cluster, joins any group, and plays in lock-step like every other room — flashed straight from your browser, no toolchain. Tested on the ESP32-S3 Super Mini and the Waveshare ESP32-S3-Zero (both PSRAM) with a PCM5102A DAC, and on the all-in-one Sonocotta Amped-ESP32-S3 and Amped-ESP32-S3-Plus.",
       href: "flash.html",
       hrefLabel: "Open the browser flasher",
     },

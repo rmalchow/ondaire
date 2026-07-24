@@ -1,10 +1,8 @@
 package cluster
 
 import (
-	"fmt"
 	"net/netip"
 	"sort"
-	"strings"
 
 	"ondaire/internal/alarm"
 	"ondaire/internal/contracts"
@@ -241,17 +239,14 @@ func DeriveGroups(
 			Playback: resolvePlayback(playback[nid]),
 		}
 		// Name: explicit override (keyed by the master/group id — stable across
-		// player churn), else derived from the player NAMES. An empty group (no
-		// players) is labelled by the master's own room name.
-		switch {
-		case names[nid] != nil && names[nid].Name != "":
+		// player churn), else the master's OWN name. A room is named after its
+		// master device and stays fixed as players join/leave — member speaker
+		// names are never folded into the room name (D42).
+		if names[nid] != nil && names[nid].Name != "" {
 			gv.Name = names[nid].Name
 			gv.NameIsDerived = false
-		case len(mem) == 0:
+		} else {
 			gv.Name = nodeLabel(nodes, nid)
-			gv.NameIsDerived = true
-		default:
-			gv.Name = derivedLabel(mem, nodes)
 			gv.NameIsDerived = true
 		}
 		groups = append(groups, gv)
@@ -266,34 +261,6 @@ func nodeLabel(nodes map[id.ID]*NodeRecord, n id.ID) string {
 		return r.Name
 	}
 	return n.String()[:8]
-}
-
-// derivedLabelMax caps how many member names a derived label spells out before
-// summarising the remainder as " +N more" (§5).
-const derivedLabelMax = 3
-
-// derivedLabel computes the server-side DERIVED group label (§5/D42): the sorted
-// member NAMES joined with " + ". A member missing from the snapshot falls back
-// to its 8-char short id. A solo group (one member) is just that node's name.
-// More than derivedLabelMax names are truncated to the first few then " +N more"
-// (e.g. "bedroom + kitchen + living room +2 more"). mem is already id-sorted, so
-// the label is stable; the NAMES themselves are then sorted for a deterministic,
-// master-independent label.
-func derivedLabel(mem []id.ID, nodes map[id.ID]*NodeRecord) string {
-	names := make([]string, 0, len(mem))
-	for _, m := range mem {
-		if r, ok := nodes[m]; ok && r.Name != "" {
-			names = append(names, r.Name)
-		} else {
-			names = append(names, m.String()[:8])
-		}
-	}
-	sort.Strings(names)
-	if len(names) <= derivedLabelMax {
-		return strings.Join(names, " + ")
-	}
-	shown := strings.Join(names[:derivedLabelMax], " + ")
-	return fmt.Sprintf("%s +%d more", shown, len(names)-derivedLabelMax)
 }
 
 func resolveSettings(r *GroupSettingsRecord) contracts.GroupSettings {

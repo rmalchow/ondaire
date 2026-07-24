@@ -16,7 +16,7 @@ For the end-user tour of the UI screens, see [`user/ui-reference.md`](../user/ui
 | `GET  /api/media` | list this node's local media |
 | `POST /api/follow` | `{target}` → this node follows target |
 | `POST /api/unfollow` | this node becomes a solo master |
-| `POST /api/group/name` | `{group, name}` → set a group's name override (any node may write); stored under the group's current member-set XOR. An empty `name` clears it, reverting to the derived label |
+| `POST /api/group/name` | `{group, name}` → set a group's name override (any node may write); stored keyed by the group/master id. An empty `name` clears it, reverting to the master's own node name |
 | `POST /api/group/master` | `{node}` → takeover |
 | `POST /api/play` | `{uri}` (back-compat: `{file}` ≡ a `file:` URI) → master only: serve that source to the group. Non-masters reject with a hint to use takeover |
 | `POST /api/stop` | master only: stop group playback |

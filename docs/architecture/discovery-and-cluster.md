@@ -172,11 +172,11 @@ that is merely still propagating.
 master unchanged) never orphans those records: the id only changes on a *master* move,
 which is a takeover that stops the session first.
 
-**Group label** — resolved as: an **explicit override** (the member-XOR-keyed name map)
-when one exists for the current member set; otherwise a **derived label** computed from
-the member names — sorted, joined with `" + "`, capped at the first 3 then `" +N more"`
-(e.g. `"bedroom + kitchen + living room +2 more"`). A solo group is just the node's
-name. The UI renders derived labels muted/italic.
+**Group label** — resolved as: an **explicit override** (the name map keyed by the
+group/master id, stable across player churn) when one exists; otherwise the **master's
+own node name** — a fixed label that does not change as players join or leave (an
+unnamed master falls back to its 8-char short id). Member speaker names are never folded
+into the room name. The UI renders these derived labels muted/italic.
 
 ### Joining ("I follow you")
 

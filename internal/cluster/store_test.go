@@ -2,7 +2,6 @@ package cluster
 
 import (
 	"net/netip"
-	"strings"
 	"testing"
 
 	"ondaire/internal/contracts"
@@ -185,8 +184,8 @@ func TestDeriveGroupsRecordsKeyedByMaster(t *testing.T) {
 	}
 }
 
-// Derived label: sorted PLAYER names joined with " + "; an empty group falls back
-// to the master's own room name.
+// Derived label: the master's OWN name, fixed regardless of which players follow;
+// member speaker names are never folded in.
 func TestDeriveGroupsDerivedLabel(t *testing.T) {
 	a := id.New()
 	b := id.New()
@@ -196,7 +195,7 @@ func TestDeriveGroupsDerivedLabel(t *testing.T) {
 	}
 	alive := map[id.ID]bool{a: true, b: true}
 	g := findGroup(DeriveGroups(nodes, nil, nil, nil, alive, a), a)
-	if g.Name != "bedroom + kitchen" { // player names, sorted
+	if g.Name != "kitchen" { // master's own name — "bedroom" joining does not change it
 		t.Fatalf("derived label = %q", g.Name)
 	}
 	if !g.NameIsDerived {
@@ -224,13 +223,14 @@ func TestDeriveGroupsEmptyGroupLabelledByMaster(t *testing.T) {
 	}
 }
 
-// " +N more" truncation + short-id fallback for an unnamed player.
-func TestDeriveGroupsDerivedLabelCapAndFallback(t *testing.T) {
+// The room name stays the master's own name no matter how many (unnamed) players
+// join; an unnamed master falls back to its 8-char short id.
+func TestDeriveGroupsLabelStableAcrossPlayers(t *testing.T) {
 	master := id.New()
 	nodes := map[id.ID]*NodeRecord{master: {ID: master, Name: "m", Following: master}}
 	for i := 0; i < 5; i++ {
 		f := id.New()
-		nodes[f] = &NodeRecord{ID: f, Name: "", Following: master} // empty name → short-id fallback
+		nodes[f] = &NodeRecord{ID: f, Name: "", Following: master}
 	}
 	alive := map[id.ID]bool{}
 	for nid := range nodes {
@@ -240,11 +240,20 @@ func TestDeriveGroupsDerivedLabelCapAndFallback(t *testing.T) {
 	if len(g.Members) != 6 { // master self-follows + 5 players
 		t.Fatalf("want 6 members, got %d", len(g.Members))
 	}
-	if !strings.Contains(g.Name, "+3 more") { // 6 names → first 3 + " +3 more"
-		t.Fatalf("expected truncation in label, got %q", g.Name)
+	if g.Name != "m" { // player names never fold in — just the master's name
+		t.Fatalf("label should be the master's own name, got %q", g.Name)
 	}
 	if !g.NameIsDerived {
 		t.Fatal("derived label must be flagged NameIsDerived")
+	}
+
+	// Unnamed master → 8-char short-id fallback.
+	bare := id.New()
+	un := findGroup(DeriveGroups(
+		map[id.ID]*NodeRecord{bare: {ID: bare, Name: "", Following: bare}},
+		nil, nil, nil, map[id.ID]bool{bare: true}, bare), bare)
+	if un.Name != bare.String()[:8] {
+		t.Fatalf("unnamed master should fall back to short id, got %q", un.Name)
 	}
 }
 

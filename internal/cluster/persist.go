@@ -12,7 +12,7 @@ import (
 )
 
 // clusterState is the persisted lookup table (D41, amended by D47): the group
-// override-NAMES map (keyed by the member-set XOR, §4/§5) PLUS this node's OWN
+// override-NAMES map (keyed by the group/master id, §4/§5) PLUS this node's OWN
 // group-settings record (keyed by self id, D44: group id == master id), each as
 // a FULL record (incl. version + writer) so the load-vs-gossip merge follows the
 // exact same LWW rule. The own-settings record means a master that restarts

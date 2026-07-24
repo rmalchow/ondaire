@@ -46,7 +46,9 @@ CONCEPTS
 - A ROOM (a "group" in tool results) is a set of players playing the same
   audio in perfect sync. Every room has exactly ONE MASTER player that owns
   playback; the other members follow it. A room's id EQUALS its master
-  player's id.
+  player's id. A room's name is a STABLE label: an explicit rename if set,
+  otherwise the master player's own name. It stays fixed as players join or
+  leave — member names are never folded into it.
 - Every player is always in exactly one room: a player in no other room is a
   solo master — its own room of one. get_status.role is "master", "follower",
   or "solo".
@@ -125,7 +127,7 @@ func (s *Server) newMCPServer() *mcp.Server {
 
 	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "get_cluster",
-		Description: "The whole system, resolved: every player (nodes[]: id, name, addresses, volume, playbackNode flag, liveness) and every room (groups[]: id, name, master, members, live playback state), plus saved stream presets and scheduled alarms. State is replicated — any player answers the same.",
+		Description: "The whole system, resolved: every player (nodes[]: id, name, addresses, volume, playbackNode flag, liveness) and every room (groups[]: id, name — the master's own name unless renamed — master, members, live playback state), plus saved stream presets and scheduled alarms. State is replicated — any player answers the same.",
 		Annotations: readOnly,
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, _ any) (*mcp.CallToolResult, any, error) {
 		return s.mcpREST(ctx, "", http.MethodGet, "/cluster", nil, nil, "", "")

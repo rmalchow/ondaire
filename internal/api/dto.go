@@ -106,7 +106,7 @@ type AssignPlaybackReq struct {
 // subset. A playback node has no HTTP API, so these are NOT proxied to it.
 type PatchPlaybackReq struct {
 	Node          string   `json:"node"`                    // 32-hex playback-node id
-	Name          *string  `json:"name,omitempty"`          // room/speaker label
+	Name          *string  `json:"name,omitempty"`          // room name (master's own name unless renamed)
 	Volume        *float64 `json:"volume,omitempty"`        // 0.0–1.0 (D35)
 	OutputDelayMs *int     `json:"outputDelayMs,omitempty"` // ±500 (D36)
 	Following     *string  `json:"following,omitempty"`     // 32-hex master id; "" = idle

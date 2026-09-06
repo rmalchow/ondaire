@@ -296,6 +296,16 @@ docker-site:
   script:
     - VER="${CI_COMMIT_TAG:-dev}"
     - TAGS="-t $IMAGE:$VER"; if [ -n "$CI_COMMIT_TAG" ]; then TAGS="$TAGS -t $IMAGE:latest"; fi
+    # Commit time as SOURCE_DATE_EPOCH: site/Dockerfile stamps it onto every
+    # generated file so the image's layers are content-addressed in practice — an
+    # unchanged payload (firmware, binaries, images) keeps its blob digest and is
+    # not re-pushed or re-pulled. Must be derived from the COMMIT, not `date +%s`:
+    # a per-run value would make every layer differ on every pipeline and defeat
+    # the dedupe. BusyBox date can't parse the ISO offset, so normalise first.
+    - |
+      SDE_IN=$(echo "$CI_COMMIT_TIMESTAMP" | sed 's/T/ /; s/+.*$//; s/Z$//')
+      SOURCE_DATE_EPOCH=$(date -u -d "$SDE_IN" +%s 2>/dev/null || echo 1700000000)
+      echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH (from '$CI_COMMIT_TIMESTAMP')"
     # Stage the prebuilt binaries as tar.gz (renamed to `ondaire` inside) where
     # build.mjs hashes them into the download page, and the installer for /get.sh.
     - |
@@ -320,6 +330,7 @@ docker-site:
     - docker buildx build --builder site-builder
       --platform "$PLATFORMS"
       --build-arg VER="$VER"
+      --build-arg SOURCE_DATE_EPOCH="$SOURCE_DATE_EPOCH"
       -f site/Dockerfile
       $TAGS
       --push

@@ -999,9 +999,13 @@ function flashPage(builds) {
     })
     .join("");
 
-  // Board metadata for the picker JS: image, both manifests (fresh / keep), the
-  // wiring diagram, staged state, and the merged-image filename/size/sha rendered
-  // once a board is selected.
+  // Board metadata for the picker JS. Deliberately carries ONLY fields derived
+  // from content.mjs — never anything derived from the staged .bin files. The
+  // firmware-derived state (present/keep/size/hash) is fetched at runtime from
+  // assets/firmware/boards.json instead, so this page's bytes do not change when
+  // a firmware build is added, removed or rebuilt. That is what keeps flash.html
+  // out of the firmware's Docker layer (site/Dockerfile) — embedding a SHA-256
+  // here would drag the whole site layer along with every firmware change.
   const boardData = builds.map((b) => ({
     id: b.id,
     label: b.label,
@@ -1011,11 +1015,7 @@ function flashPage(builds) {
     doc: b.doc || "",
     manifest: `assets/firmware/manifest-${b.id}.json`,
     manifestKeep: `assets/firmware/manifest-${b.id}-keep.json`,
-    present: !!b.present,
-    keep: !!(b.present && b.appSrc),   // keep-config needs the app-only image staged
     file: b.file.split("/").pop(),
-    size: b.present ? fmtBytes(b.size) : "",
-    hash: b.present ? b.hash : "",
   }));
   // </ inside the JSON would close the <script>; escape the opening angle.
   const boardJson = JSON.stringify(boardData).replace(/</g, "\\u003c");
@@ -1025,6 +1025,7 @@ function flashPage(builds) {
     flashErr: F.install.errMsg,
     flashUnknown: F.install.unknownMsg,
     notBuilt: "Firmware isn’t staged for this board — built by the CI firmware job, or run esp32/build.sh ",
+    fwLoading: "Checking which firmware is available…",
     noSerial: "Web Serial needs Chrome or Edge on desktop.",
     flashDone: "Flashing finished — startup logs will appear here soon…",
     noLogs: "No logs yet — the board re-enumerates after flashing. Click “Connect over USB” to attach to it.",
@@ -1301,6 +1302,24 @@ ${boardLbImgs.length ? lightbox(boardLbImgs) : ""}
   var BOARDS = {};
   (${boardJson}).forEach(function(b){ BOARDS[b.id] = b; });
   var MSG = ${msgJson};
+  // Which boards actually have an image staged, and its size/sha, is fetched at
+  // runtime rather than baked into this page — see the boardData comment in
+  // build.mjs. Until it lands, a picked board reports "checking…" and the install
+  // gate stays shut, so we never offer to flash an image we cannot confirm.
+  var FW_READY = false;
+  fetch("assets/firmware/boards.json", { cache: "no-cache" })
+    .then(function(r){ return r.ok ? r.json() : {}; })
+    .then(function(m){
+      Object.keys(m).forEach(function(id){
+        if (!BOARDS[id]) return;
+        BOARDS[id].present = !!m[id].present;
+        BOARDS[id].keep = !!m[id].keep;
+        BOARDS[id].size = m[id].size || "";
+        BOARDS[id].hash = m[id].hash || "";
+      });
+    })
+    .catch(function(){ /* offline or missing → every board reads as not staged */ })
+    .then(function(){ FW_READY = true; if (selected) pick(selected.id); });
   var ORDER = ["board","install","finished"];
   var selected = null;
 
@@ -1333,6 +1352,8 @@ ${boardLbImgs.length ? lightbox(boardLbImgs) : ""}
   function buildMeta(b){
     // Headline (board name) in bold, its description stacked below it.
     var head = "<strong class='fl-build-name'>" + b.label + "</strong><span class='fl-build-note'>" + b.note + "</span>";
+    if (!FW_READY)
+      return head + "<div class='fl-build-meta'><code>" + b.file + "</code> <span class='fl-muted'>" + MSG.fwLoading + "</span></div>";
     if (b.present)
       return head + "<div class='fl-build-meta'><code>" + b.file + "</code> <span class='fl-ok'>staged</span> <span class='fl-muted'>" + b.size + "</span> <code class='fl-sha'>" + b.hash + "</code></div>";
     return head + "<div class='fl-build-meta'><code>" + b.file + "</code> <span class='fl-no'>not built</span> <span class='fl-muted'>— " + MSG.notBuilt + b.id + ".</span></div>";
@@ -1353,7 +1374,7 @@ ${boardLbImgs.length ? lightbox(boardLbImgs) : ""}
     var doc = $("fl-doc-link");
     if (b.doc){ doc.href = b.doc; doc.hidden = false; } else { doc.hidden = true; }
     var un = $("fl-untested"); if (un) un.hidden = !!b.tested;   // warn on unverified boards
-    install.style.display = b.present ? "" : "none";
+    install.style.display = (FW_READY && b.present) ? "" : "none";
     // Keep-config needs the app-only image staged; if it isn't, disable that mode
     // and fall back to flash-all so the manifest is always valid.
     var keepInput = $("fl-mode-keep"), keepLabel = $("fl-mode-keep-label");
@@ -1366,7 +1387,7 @@ ${boardLbImgs.length ? lightbox(boardLbImgs) : ""}
     // Re-arm the install gate whenever the board changes.
     flashStatus(null);
     $("fl-next-install").disabled = true;
-    $("fl-next-board").disabled = !b.present;   // can't flash a board with no image
+    $("fl-next-board").disabled = !(FW_READY && b.present);   // can't flash a board with no image
   }
   cards.forEach(function(c){
     c.addEventListener("click", function(){ pick(c.getAttribute("data-id")); });
@@ -1591,6 +1612,28 @@ async function main() {
   await fs.writeFile(path.join(OUT, "flash.html"), flashPage(firmware));
   const fwOut = path.join(OUT, "assets", "firmware");
   await fs.mkdir(fwOut, { recursive: true });
+  // The firmware-derived half of the board metadata, fetched by flash.html at
+  // runtime. It lives HERE, beside the images it describes, so that adding or
+  // rebuilding a firmware image changes only this directory — and therefore only
+  // the firmware layer of the site image (site/Dockerfile).
+  await fs.writeFile(
+    path.join(fwOut, "boards.json"),
+    JSON.stringify(
+      Object.fromEntries(
+        firmware.map((b) => [
+          b.id,
+          {
+            present: !!b.present,
+            keep: !!(b.present && b.appSrc),   // keep-config needs the app-only image
+            size: b.present ? fmtBytes(b.size) : "",
+            hash: b.present ? b.hash : "",
+          },
+        ])
+      ),
+      null,
+      2
+    )
+  );
   for (const b of firmware) {
     // Flash-all (merged @ 0) + keep-config (app @ APP_OFFSET) manifest per board.
     await fs.writeFile(

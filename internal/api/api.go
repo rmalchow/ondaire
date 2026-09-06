@@ -85,7 +85,7 @@ func New(cfg Config) *Server {
 
 	e.Use(recoverMiddleware(log))
 	e.Use(requestLogMiddleware(log))    // DEBUG access log (non-mutating chatter)
-	e.Use(bodyLimitMiddleware(1 << 20)) // 1 MiB (§9 no large uploads)
+	e.Use(bodyLimitMiddleware(8 << 20)) // 8 MiB (§9; sized for a firmware image upload)
 
 	g := e.Group("/api")
 	g.GET("/status", s.handleStatus)

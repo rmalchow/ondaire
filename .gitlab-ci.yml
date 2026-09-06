@@ -174,6 +174,17 @@ build-release:
     # Per-board job id for the release asset links (dotenv; by-ref artifacts
     # endpoint resolves names only, never a SHA — same reason as the Go build).
     - echo "FW_JOB_ID_${CHIP}=$CI_JOB_ID" > firmware.env
+    # Per-board metadata fragment for the OTA catalog (firmware-index composes
+    # these into index.json). Carries this job's id so the catalog can address the
+    # artifact directly, plus the app-only image's digest and size — the two values
+    # a node verifies before it commits an update. Emitted as a file rather than
+    # more dotenv vars so the index job needs no BOARD→CHIP name mapping.
+    - |
+      cat > "fw/meta-$BOARD.json" <<EOF
+      {"board":"$BOARD","jobId":"$CI_JOB_ID","file":"ondaire-app-$BOARD.bin",
+       "sha256":"$(sha256sum "fw/ondaire-app-$BOARD.bin" | cut -d' ' -f1)",
+       "size":$(stat -c%s "fw/ondaire-app-$BOARD.bin")}
+      EOF
   tags:
     - shared
 
@@ -203,6 +214,101 @@ firmware-release:
     reports:
       dotenv: firmware.env
     expire_in: never
+
+# 3b-ii) OTA firmware catalog. Composes fw/meta-*.json from the firmware matrix
+# into the index.json a master reads to learn what firmware exists (see
+# openspec/changes/add-master-driven-ota, design D1/D1a).
+#
+# Retention is the whole point of this job. The site image is rebuilt per release
+# and carries only that release's firmware, so a catalog generated from it alone
+# could only ever advertise one version — making every update a one-way door with
+# no downgrade target when a release turns out to be bad. Two things fix that:
+# the image URLs address the never-expiring firmware-release ARTIFACTS (immutable
+# per tag) rather than anything the site hosts, and this job MERGES the previously
+# published catalog forward instead of replacing it.
+#
+# Losing the old catalog would silently shrink history, so a fetch failure fails
+# the job rather than quietly publishing a one-entry index.
+firmware-index:
+  stage: build
+  image: alpine:latest
+  needs:
+    - job: firmware-release
+      artifacts: true
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+  # Firmware is still bring-up and never blocks a release (see .firmware-template).
+  allow_failure: true
+  variables:
+    # The currently-published catalog, merged forward by this job. The master
+    # defaults to the same URL; override both to run a private catalog.
+    CATALOG_URL: "https://ondaire.net/assets/firmware/index.json"
+    # Retain this many MINOR series, including every patch release within them.
+    CATALOG_KEEP_MINORS: "3"
+  script:
+    - apk add --no-cache curl jq
+    # This release's entries, one per board that actually built.
+    - |
+      jq -s --arg ver "$CI_COMMIT_TAG" --arg base "$CI_PROJECT_URL" '
+        map({ board: .board, entry: {
+                version: $ver,
+                url:    ($base + "/-/jobs/" + .jobId + "/artifacts/raw/fw/" + .file),
+                sha256: .sha256,
+                size:   .size } })
+      ' fw/meta-*.json > new-entries.json
+    - echo "this release contributes $(jq length new-entries.json) board(s)"
+    # Previous catalog. A 404 on the very first run is the ONLY acceptable miss;
+    # anything else (DNS, TLS, 5xx) means we cannot see history and must not
+    # publish a catalog that silently drops it.
+    - |
+      code=$(curl -sS -o prev.json -w '%{http_code}' --retry 3 --retry-delay 5 "$CATALOG_URL" || echo 000)
+      if [ "$code" = "200" ] && jq -e .boards prev.json >/dev/null 2>&1; then
+        echo "merging forward from $CATALOG_URL"
+      elif [ "$code" = "404" ]; then
+        echo "no catalog published yet (404) — bootstrapping a new one"
+        echo '"'"'{"schema":1,"boards":{}}'"'"' > prev.json
+      else
+        echo "ERROR: cannot read $CATALOG_URL (http $code) — refusing to publish a"
+        echo "catalog that would drop previously published versions."
+        exit 1
+      fi
+    # Merge, de-duplicate by version, sort newest-first, prune to the retention
+    # window. Pruning is by MINOR series so a patch release never evicts its peers.
+    - |
+      jq -n --slurpfile prev prev.json --slurpfile add new-entries.json \
+            --arg keep "$CATALOG_KEEP_MINORS" --arg now "$(date -u +%Y-%m-%dT%H:%M:%SZ)" '
+        def vparts: ltrimstr("v") | split(".") | map(tonumber? // 0);
+        def vminor: ltrimstr("v") | split(".") | .[0:2] | join(".");
+        ($prev[0].boards // {}) as $old
+        | reduce $add[0][] as $e ($old;
+            .[$e.board] = (((.[$e.board] // [])
+              | map(select(.version != $e.entry.version))) + [$e.entry]))
+        | . as $merged
+        | ([ $merged[][] .version ] | map(vminor) | unique
+             | sort_by(split(".") | map(tonumber)) | reverse
+             | .[0:($keep | tonumber)]) as $keepMinors
+        | { schema: 1, generated: $now,
+            boards: ($merged | with_entries(
+              .value |= (map(select(.version | vminor as $m | $keepMinors | index($m)))
+                         | sort_by(.version | vparts) | reverse))) }
+      ' > index.json
+    - echo "retained minors:" $(jq -r '[.boards[][].version] | map(split(".")[0:2]|join(".")) | unique | join(" ")' index.json)
+    - jq -r '.boards | to_entries[] | "  \(.key): \(.value | map(.version) | join(", "))"' index.json
+    # Guard the property this job exists for: never publish a catalog that offers
+    # a single version per board once more than one release has been made.
+    - |
+      if [ "$(jq '[.boards[] | length] | max // 0' index.json)" -lt 2 ] \
+         && [ "$(jq -r '.boards | length' prev.json)" -gt 0 ]; then
+        echo "ERROR: catalog collapsed to one version per board — retention is broken."
+        exit 1
+      fi
+    - mkdir -p fw && cp index.json fw/index.json
+  artifacts:
+    name: "ondaire-fw-index-${CI_COMMIT_TAG}"
+    paths: [index.json, fw/index.json]
+    expire_in: never
+  tags:
+    - shared
 
 # 3c) Multi-arch (amd64 + arm64) Docker image of an ondaire MASTER, Spotify built
 # in. REUSES the per-arch binaries from the build stage (already version-stamped +
@@ -281,6 +387,9 @@ docker-site:
     - job: firmware-release
       optional: true
       artifacts: true
+    - job: firmware-index
+      optional: true
+      artifacts: true
     - job: homeassistant
       optional: true
       artifacts: true
@@ -327,6 +436,9 @@ docker-site:
       mkdir -p site/src/assets/firmware
       cp fw/ondaire-fw-*.bin site/src/assets/firmware/ 2>/dev/null || true
       cp fw/ondaire-app-*.bin site/src/assets/firmware/ 2>/dev/null || true
+      # The OTA catalog (firmware-index). Served at the CATALOG_URL that job merges
+      # forward from, so publishing the site is what makes a release installable.
+      cp fw/index.json site/src/assets/firmware/index.json 2>/dev/null || true
     - docker buildx build --builder site-builder
       --platform "$PLATFORMS"
       --build-arg VER="$VER"

@@ -30,6 +30,14 @@ typedef struct {
     uint16_t control_port;     // CONTROL_PORT advertised over mDNS
     uint8_t  vol;              // last volume 0..100, restored on boot
 
+    // Roaming trigger: when the CONNECTED AP's averaged RSSI falls below this
+    // (dBm, negative), look for a better AP on the same SSID. 0 = disabled.
+    // This is NOT wifi_config_t.threshold.rssi — that one is an ASSOCIATION
+    // floor and would refuse to connect at all below it, stranding a far-room
+    // speaker whose only AP is weak. This value only triggers a scan; the node
+    // stays put unless it finds something meaningfully better.
+    int8_t   min_rssi;
+
     // Fixed-master bench fallback (disc_mode=1): self-attach with no master
     // driving us. disc_mode=0 (default) = wait for ATTACH (mDNS-discovered).
     uint8_t  disc_mode;

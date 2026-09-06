@@ -1,4 +1,5 @@
 #include "netif.h"
+#include "config.h"
 
 #include <string.h>
 #include "esp_log.h"
@@ -11,6 +12,18 @@
 static const char *TAG = "wifi";
 static EventGroupHandle_t s_eg;
 static bool s_no_reconnect;   // set once we give up on STA and hand off to the portal
+static int8_t s_min_rssi;     // roaming trigger, dBm (0 = disabled)
+
+// esp_wifi_set_rssi_threshold() is ONE-SHOT by documented design: after it posts
+// WIFI_EVENT_STA_BSS_RSSI_LOW it must be called again to get another. Forgetting
+// that yields a feature that works exactly once per boot and then silently stops,
+// which no short test would catch — so arming lives in one function that both the
+// connect path and the event handler call.
+static void arm_rssi_threshold(void) {
+    if (!s_min_rssi) return;                       // roaming disabled
+    esp_err_t e = esp_wifi_set_rssi_threshold(s_min_rssi);
+    if (e != ESP_OK) ESP_LOGW(TAG, "rssi threshold arm failed: %s", esp_err_to_name(e));
+}
 #define BIT_GOT_IP BIT0
 
 void netif_wifi_suppress_reconnect(void) { s_no_reconnect = true; }
@@ -27,6 +40,17 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
         if (s_no_reconnect) return;   // portal owns the radio now
         ESP_LOGW(TAG, "disconnected (reason=%d); retrying", d ? d->reason : -1);
         esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        arm_rssi_threshold();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_BSS_RSSI_LOW) {
+        // Observation only for now: the scan-and-decide half is a separate step,
+        // so that the event and the re-arm can be verified on real hardware before
+        // anything acts on them. A weak signal is NOT by itself a reason to leave —
+        // for a far-room speaker the weak AP may be the only one in range.
+        wifi_event_bss_rssi_low_t *d = (wifi_event_bss_rssi_low_t *)data;
+        ESP_LOGI(TAG, "rssi below %d dBm (now %ld) — roaming scan not enabled yet",
+                 (int)s_min_rssi, d ? (long)d->rssi : 0L);
+        arm_rssi_threshold();   // one-shot: re-arm or this never fires again
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         ip_event_got_ip_t *e = (ip_event_got_ip_t *)data;
         ESP_LOGI(TAG, "got ip " IPSTR, IP2STR(&e->ip_info.ip));
@@ -62,6 +86,9 @@ bool netif_wifi_start(const char *ssid, const char *pass) {
     esp_wifi_set_config(WIFI_IF_STA, &wc);
     if (esp_wifi_start() != ESP_OK) return false;
     esp_wifi_set_ps(WIFI_PS_NONE);   // low latency for the audio stream
+    s_min_rssi = config_get()->min_rssi;
+    if (s_min_rssi)
+        ESP_LOGI(TAG, "roaming trigger armed at %d dBm", (int)s_min_rssi);
     ESP_LOGI(TAG, "connecting to \"%s\"", ssid);
     return true;
 }

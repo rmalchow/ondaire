@@ -1,16 +1,16 @@
 ## 1. The setting (ships harmlessly on its own)
 
-- [ ] 1.1 Add `min_rssi` to `ens_config_t` (`esp32/main/config.h`) as a signed dBm value, with a reserved value meaning disabled
-- [ ] 1.2 Persist and load it in `esp32/main/config.c`, and give it a board default that leaves the behaviour **disabled** (design D5 — an unattended default must fail toward the status quo)
-- [ ] 1.3 Range-validate it in `config_validate()`, admitting the disabled value; this is the single chokepoint every write passes through, so it is also what gains the setting network configurability for free once `add-node-management-api` makes the config verbs transport-independent
-- [ ] 1.4 Expose it in the USB console's `get`/`set` (`esp32/main/console.c`)
-- [ ] 1.5 Confirm a build with the field present and the behaviour disabled is byte-for-byte equivalent in runtime behaviour to today
+- [x] 1.1 Add `min_rssi` to `ens_config_t` (`esp32/main/config.h`) as a signed dBm value, with a reserved value meaning disabled
+- [x] 1.2 Persist and load it in `esp32/main/config.c`, and give it a board default that leaves the behaviour **disabled** (design D5 — an unattended default must fail toward the status quo)
+- [x] 1.3 Range-validate it in `config_validate()`, admitting the disabled value; this is the single chokepoint every write passes through, so it is also what gains the setting network configurability for free once `add-node-management-api` makes the config verbs transport-independent
+- [x] 1.4 Expose it in the USB console's `get`/`set` (`esp32/main/console.c`)
+- [x] 1.5 Confirm a build with the field present and the behaviour disabled is byte-for-byte equivalent in runtime behaviour to today
 
 ## 2. Arm and observe — no acting on it yet
 
-- [ ] 2.1 Call `esp_wifi_set_rssi_threshold()` with the configured value once associated, skipping it entirely when the setting is disabled
-- [ ] 2.2 Handle `WIFI_EVENT_STA_BSS_RSSI_LOW` in the existing `on_wifi` handler in `esp32/main/netif.c` and **log only** — no scan, no roam
-- [ ] 2.3 Re-arm the threshold after every event: the IDF API is one-shot by documented design, and forgetting this yields a feature that works exactly once per boot and then silently stops (design D1)
+- [x] 2.1 Call `esp_wifi_set_rssi_threshold()` with the configured value once associated, skipping it entirely when the setting is disabled
+- [x] 2.2 Handle `WIFI_EVENT_STA_BSS_RSSI_LOW` in the existing `on_wifi` handler in `esp32/main/netif.c` and **log only** — no scan, no roam
+- [x] 2.3 Re-arm the threshold after every event: the IDF API is one-shot by documented design, and forgetting this yields a feature that works exactly once per boot and then silently stops (design D1)
 - [ ] 2.4 Add a test or bench procedure that confirms a **second** threshold crossing still produces an event — the specific bug that passes every short test
 - [ ] 2.5 Deploy to a bench board, walk it out of range, and confirm the event fires at roughly the configured value
 

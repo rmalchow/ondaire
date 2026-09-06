@@ -71,6 +71,7 @@ static void do_get(void) {
     cJSON_AddNumberToObject(c, "buffer_ms", g->buffer_ms);
     cJSON_AddNumberToObject(c, "control_port", g->control_port);
     cJSON_AddNumberToObject(c, "vol", g->vol);
+    cJSON_AddNumberToObject(c, "min_rssi", g->min_rssi);
     cJSON_AddNumberToObject(c, "disc_mode", g->disc_mode);
     cJSON_AddStringToObject(c, "master_ip", g->master_ip);
     cJSON_AddNumberToObject(c, "source_port", g->source_port);
@@ -105,6 +106,7 @@ static void do_set(cJSON *cmd) {
     set_u16(c, "buffer_ms", &g->buffer_ms);
     set_u16(c, "control_port", &g->control_port);
     set_u8(c, "vol", &g->vol);
+    set_i8(c, "min_rssi", &g->min_rssi);
     set_u8(c, "disc_mode", &g->disc_mode);
     set_str(c, "master_ip", g->master_ip, sizeof g->master_ip);
     set_u16(c, "source_port", &g->source_port);

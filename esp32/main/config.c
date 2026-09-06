@@ -97,6 +97,7 @@ ens_config_t *config_load(void) {
         g.buffer_ms = get_u16(h, "buffer_ms", 150);
         g.control_port = get_u16(h, "control_port", CONFIG_ONDAIRE_CONTROL_PORT);
         g.vol = get_u8(h, "vol", 60);
+        g.min_rssi = get_i8(h, "min_rssi", 0);   // 0 = roaming disabled by default
         g.disc_mode = get_u8(h, "disc_mode", 0);
         get_str(h, "master_ip", g.master_ip, sizeof g.master_ip, "");
         g.source_port = get_u16(h, "source_port", 0);
@@ -126,6 +127,13 @@ bool config_validate(const ens_config_t *c, const char **reason) {
     if (c->buffer_ms < 20 || c->buffer_ms > 2000) { *reason = "buffer_ms out of range (20..2000)"; return false; }
     if (c->dac > 3) { *reason = "dac must be 0..3 (0=PCM510x/MAX98357 1=PCM5122 2=TAS58xx 3=MA12070P)"; return false; }
     if (c->codec_pref > 1) { *reason = "codec must be 0 (opus) or 1 (pcm)"; return false; }
+    // 0 disables roaming; otherwise a plausible RSSI. Anything above -30 dBm would
+    // fire constantly (that is a receiver sitting on top of the AP), and below
+    // -90 dBm is past the point where the link works at all.
+    if (c->min_rssi != 0 && (c->min_rssi > -30 || c->min_rssi < -90)) {
+        *reason = "min_rssi must be 0 (off) or -30..-90 dBm";
+        return false;
+    }
     if (c->disc_mode == 1 && (c->master_ip[0] == '\0' || c->source_port == 0 || c->stream_port == 0)) {
         *reason = "disc_mode=1 needs master_ip + source_port + stream_port";
         return false;
@@ -162,6 +170,7 @@ bool config_save(void) {
     nvs_set_u16(h, "buffer_ms", g.buffer_ms);
     nvs_set_u16(h, "control_port", g.control_port);
     nvs_set_u8(h, "vol", g.vol);
+    nvs_set_i8(h, "min_rssi", g.min_rssi);
     nvs_set_u8(h, "disc_mode", g.disc_mode);
     nvs_set_str(h, "master_ip", g.master_ip);
     nvs_set_u16(h, "source_port", g.source_port);

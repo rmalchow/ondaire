@@ -1,0 +1,63 @@
+## 1. Credential storage and validation
+
+- [ ] 1.1 Add the management credential to `ens_config_t` (`esp32/main/config.h`) as a salt + PBKDF2 hash + work factor, never the plaintext and never a form the API can return
+- [ ] 1.2 Persist and load it in `esp32/main/config.c` alongside the existing `nvs_set_str`/`get_str` fields
+- [ ] 1.3 Enforce the credential in `config_validate()` — empty or shorter than the minimum length fails with a reason. Enforce it there specifically, not in each caller: `config_save()` already funnels every write through it, so no future write path can bypass the rule (design D4)
+- [ ] 1.4 Write `esp32/main/auth.c` / `auth.h`: derive a PBKDF2-SHA256 hash via mbedtls with a per-node random salt, and verify a presented credential in constant time
+- [ ] 1.5 Accept the credential in the USB console's `set` (`esp32/main/console.c`) and confirm `get` reports only whether one is configured, never a recoverable value
+- [ ] 1.6 Add the required credential field to the captive-portal form and its `/save` handler (`esp32/main/provision.c`)
+- [ ] 1.7 Unit-test `config_validate()` for the empty and too-short cases, and `auth.c` for verify-accepts-correct, verify-rejects-wrong, and same-credential-different-salt-yields-different-hash
+
+## 2. Management HTTP server
+
+- [ ] 2.1 Write `esp32/main/mgmt.c` / `mgmt.h`: a second `esp_http_server` instance, started from `services_task` in `app_main.c` once the node has an IP
+- [ ] 2.2 Refuse to start the server when no credential is configured (design D3) — the surface must not exist rather than exist unauthenticated
+- [ ] 2.3 Ensure the portal and the management server are never running simultaneously, so RAM is budgeted for one `httpd` instance and not two
+- [ ] 2.4 Add Basic authentication as a gate in front of every route, including reads; verify against the stored salted hash, and apply a fixed delay on failure without ever locking out permanently
+- [ ] 2.5 Advertise the management port as an mDNS TXT key in `esp32/main/mdns_adv.c`
+- [ ] 2.6 Add `esp_http_server` as an explicit dependency and `mbedtls` for PBKDF2-SHA256 in `esp32/main/CMakeLists.txt`
+
+## 3. Configuration verbs over HTTP
+
+- [ ] 3.1 Refactor the console's `do_get`/`do_set` in `esp32/main/console.c` so the configuration logic is transport-independent, then call it from both the console and the management server (design D5 — two independently-written config surfaces drift)
+- [ ] 3.2 Implement `GET` configuration: returns the current config, excluding the credential and the Wi-Fi password
+- [ ] 3.3 Implement `POST` configuration: same validation and persistence as the console, with the credential excluded from the ordinary config fields — it has its own route
+- [ ] 3.4 Implement reboot
+- [ ] 3.5 Implement the credential-change route: authenticate with the current credential, accept the new one **pre-hashed** with its salt and work factor, reject a plaintext new credential, and enforce the node's minimum work factor rather than trusting the client's (design D2)
+- [ ] 3.6 Provide the client-side hashing for the credential change in the master and in whatever browser form the node serves, so the plaintext never leaves the client
+- [ ] 3.7 Add a test asserting a value rejected by the console is rejected identically over HTTP, and that a value set over one is visible over the other
+
+## 4. Confirm-or-revert for Wi-Fi changes
+
+- [ ] 4.1 Store new Wi-Fi credentials as pending rather than replacing the live ones, keeping the previous pair intact
+- [ ] 4.2 On boot with pending credentials, attempt them; on reaching the network, commit; on failure, revert to the previous pair and rejoin (design D6)
+- [ ] 4.3 Share the shape — and where practical the code — with the OTA rollback gate in `add-master-driven-ota` design D7; both are "apply, prove reachability, commit, else revert" and should not be two different mechanisms
+- [ ] 4.4 Decide what constitutes proof of reachability (design open question 4: master contact couples it to a master being present; reaching the gateway keeps it self-contained) and document the choice in the code
+- [ ] 4.5 **Test on a bench board by deliberately setting a wrong SSID over HTTP** and confirming the node returns on its previous network with no USB intervention — the safety property that makes remote Wi-Fi changes usable at all
+
+## 5. Firmware update endpoint
+
+- [ ] 5.1 Implement `POST /api/update` accepting image URL, SHA-256, length and board profile, answering immediately without waiting for the update
+- [ ] 5.2 Return distinct responses for accepted, refused-because-playing, refused-because-wrong-board, and unauthenticated
+- [ ] 5.3 Hand off to the OTA state machine from `add-master-driven-ota` task group 5 (this task depends on that one being implemented first)
+
+## 6. Master-side authenticating client
+
+- [ ] 6.1 Implement a management HTTP client performing Basic authentication against a node, taking the credential as a per-request parameter — **no credential store** (design D7: a store on the master recreates the single-point-of-compromise that per-node credentials exist to avoid)
+- [ ] 6.2 Accept the credential alongside the operation that needs it (e.g. the update request) and hold it no longer than that operation
+- [ ] 6.3 Report a rejected credential distinguishably from an unreachable node, and a missing credential without attempting an unauthenticated request
+- [ ] 6.4 Add a test asserting no API response, no log line, and no persisted file can contain a credential
+
+## 7. Amend the OTA change
+
+- [ ] 7.1 Remove the UDP `UPDATE` command from `add-master-driven-ota`: drop `TypeUpdate` `0x37`, `UpdatePayload`, `wire_update_decode()`, the one-shot retry path, and the associated tasks and spec requirements
+- [ ] 7.2 Point that change's master-side dispatch at the authenticated management client from task 6.1 instead
+- [ ] 7.3 Confirm the `STATUS` phase/progress reporting stays in the OTA change — it is unaffected by the transport switch and is still how progress is observed
+- [ ] 7.4 Update that change's design document so the accepted "anyone on the LAN can install arbitrary firmware" risk is resolved rather than left standing
+
+## 8. Fleet migration and docs
+
+- [ ] 8.1 Document the management API, the credential's USB-only recovery path, and the security posture in `docs/developer/esp32.md`
+- [ ] 8.2 Document that already-deployed nodes have no credential and therefore no management API until visited over USB once (design D3) — and that a node needing a firmware update should receive both in the same visit
+- [ ] 8.3 Verify a node configured by new firmware is still usable by older firmware (the credential field is ignored, not destroyed), so a downgrade stays safe
+- [ ] 8.4 Set credentials on the existing fleet over USB before relying on the management API for anything

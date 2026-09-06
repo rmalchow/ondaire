@@ -50,6 +50,14 @@ bool netif_wifi_start(const char *ssid, const char *pass) {
     strncpy((char *)wc.sta.ssid, ssid, sizeof wc.sta.ssid - 1);
     strncpy((char *)wc.sta.password, pass, sizeof wc.sta.password - 1);
     wc.sta.threshold.authmode = WIFI_AUTH_OPEN;   // accept whatever the AP offers
+    // With several APs sharing the SSID, the default fast scan stops at the first
+    // answer — usually the AP we just left — so a disconnect boomerangs us straight
+    // back instead of moving us to the nearer one. Survey every channel, then pick
+    // the strongest. No AP-side support needed.
+    wc.sta.scan_method = WIFI_ALL_CHANNEL_SCAN;
+    wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
+    wc.sta.rm_enabled = 1;    // 802.11k/v roaming assistance where the AP offers it;
+    wc.sta.btm_enabled = 1;   // some of our APs don't, hence the scan change above.
     esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &wc);
     if (esp_wifi_start() != ESP_OK) return false;

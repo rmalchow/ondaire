@@ -24,6 +24,14 @@ CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=4
 CONFIG_ESP_WIFI_DYNAMIC_RX_BUFFER_NUM=16
 CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
 
+# --- Wi-Fi 802.11k/v (RRM + BTM): network-assisted roaming. REQUIRED for the
+#     rm_enabled/btm_enabled bits netif.c sets in wifi_config_t — those are inert
+#     without this, since ESP_WIFI_RRM_SUPPORT/ESP_WIFI_WNM_SUPPORT both depend on
+#     ESP_WIFI_11KV_SUPPORT, which defaults to n. Our APs are mixed (the AP3600s do
+#     BTM, the WR3000s don't), so this is a free win where offered and inert where
+#     not — the all-channel-scan + by-signal config is what does the work either way. ---
+CONFIG_ESP_WIFI_11KV_SUPPORT=y
+
 # --- lwIP: bigger UDP/socket budget for audio + clock + control sockets ---
 CONFIG_LWIP_MAX_SOCKETS=10
 CONFIG_LWIP_SO_RCVBUF=y

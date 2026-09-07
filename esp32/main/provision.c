@@ -1,4 +1,5 @@
 #include "provision.h"
+#include "auth.h"
 #include "config.h"
 #include "netif.h"
 
@@ -145,8 +146,17 @@ static const char PAGE_HEAD[] =
     "<line x1=1 y1=1 x2=23 y2=23/></svg>"
     "</button></div>"
     "<label>Speaker name</label><input name=name value=\"";
-static const char PAGE_TAIL[] =
+// Split so the speaker name's current value can be interpolated between the two
+// halves; the management credential field follows it in PAGE_MID.
+static const char PAGE_MID[] =
     "\">"
+    "<label>Management password</label>"
+    "<div class=pw><input id=cw name=cred type=password autocomplete=new-password"
+    " minlength=12 required placeholder=\"at least 12 characters\"></div>"
+    "<div style=\"font-size:.82em;opacity:.62;margin:-.3em 0 .2em\">Guards this"
+    " speaker&rsquo;s settings and firmware updates over the network. Unique per"
+    " speaker; only recoverable over USB.</div>";
+static const char PAGE_TAIL[] =
     "<button class=save>Save &amp; reboot</button>"
     "</form></div>"
     "<script>"
@@ -192,6 +202,7 @@ static esp_err_t h_root(httpd_req_t *req) {
     httpd_resp_set_type(req, "text/html");
     httpd_resp_send_chunk(req, PAGE_HEAD, HTTPD_RESP_USE_STRLEN);
     httpd_resp_send_chunk(req, g->name, HTTPD_RESP_USE_STRLEN);   // prefill current name
+    httpd_resp_send_chunk(req, PAGE_MID, HTTPD_RESP_USE_STRLEN);
     httpd_resp_send_chunk(req, PAGE_TAIL, HTTPD_RESP_USE_STRLEN);
     httpd_resp_send_chunk(req, NULL, 0);
     return ESP_OK;
@@ -244,7 +255,7 @@ static esp_err_t h_save(httpd_req_t *req) {
     body[got] = '\0';
 
     ens_config_t *g = config_get();
-    char ssid[33] = "", pass[64] = "", name[33] = "";
+    char ssid[33] = "", pass[64] = "", name[33] = "", cred[65] = "";
     if (httpd_query_key_value(body, "ssid", ssid, sizeof ssid) == ESP_OK) {
         urldecode(ssid);
         strncpy(g->wifi_ssid, ssid, sizeof g->wifi_ssid - 1);
@@ -261,7 +272,30 @@ static esp_err_t h_save(httpd_req_t *req) {
         g->name[sizeof g->name - 1] = '\0';
     }
 
+    // The management credential, hashed here and never stored in clear. The portal
+    // is one of the two physical-access paths allowed to set it without proving a
+    // current one (the other is USB) — you have to be standing next to the speaker
+    // on its own soft-AP to reach this form at all.
+    const char *cred_err = NULL;
+    if (httpd_query_key_value(body, "cred", cred, sizeof cred) == ESP_OK && cred[0]) {
+        urldecode(cred);
+        if (!auth_set_plain(g, cred, &cred_err)) cred_err = cred_err ? cred_err : "credential rejected";
+        else cred_err = NULL;
+    } else if (!auth_configured(g)) {
+        cred_err = "Management password is required.";
+    }
+
     const char *reason = NULL;
+    if (cred_err) {
+        httpd_resp_set_type(req, "text/html");
+        httpd_resp_send_chunk(req, "<!doctype html><meta name=viewport content=\"width=device-width,initial-scale=1\">"
+                                   "<body style=\"background:#11151a;color:#e6edf3;font-family:system-ui,sans-serif;"
+                                   "text-align:center;padding:3em 1em\">", HTTPD_RESP_USE_STRLEN);
+        httpd_resp_send_chunk(req, cred_err, HTTPD_RESP_USE_STRLEN);
+        httpd_resp_send_chunk(req, "<br><br><a style=\"color:#35e3b3\" href=/>back</a>", HTTPD_RESP_USE_STRLEN);
+        httpd_resp_send_chunk(req, NULL, 0);
+        return ESP_OK;
+    }
     if (g->wifi_ssid[0] == '\0') {
         httpd_resp_set_type(req, "text/html");
         httpd_resp_sendstr(req, "<!doctype html><meta name=viewport content=\"width=device-width,initial-scale=1\">"

@@ -1,4 +1,5 @@
 #include "config.h"
+#include "auth.h"
 #include "board.h"
 
 #include <string.h>
@@ -102,6 +103,20 @@ ens_config_t *config_load(void) {
         get_str(h, "master_ip", g.master_ip, sizeof g.master_ip, "");
         g.source_port = get_u16(h, "source_port", 0);
         g.stream_port = get_u16(h, "stream_port", 0);
+        // Management credential: absent on every node provisioned before this
+        // firmware, which is the intended state — no credential, no management
+        // server (design D3). Reading it back as zeroes is not an error.
+        size_t slen = sizeof g.cred_salt, hlen = sizeof g.cred_hash;
+        if (nvs_get_blob(h, "cred_salt", g.cred_salt, &slen) != ESP_OK ||
+            slen != sizeof g.cred_salt ||
+            nvs_get_blob(h, "cred_hash", g.cred_hash, &hlen) != ESP_OK ||
+            hlen != sizeof g.cred_hash) {
+            memset(g.cred_salt, 0, sizeof g.cred_salt);
+            memset(g.cred_hash, 0, sizeof g.cred_hash);
+            g.cred_iters = 0;
+        } else if (nvs_get_u32(h, "cred_iters", &g.cred_iters) != ESP_OK) {
+            g.cred_iters = 0;
+        }
         nvs_close(h);
     }
     g.has_apll = BOARD_HAS_APLL ? true : false;
@@ -136,6 +151,20 @@ bool config_validate(const ens_config_t *c, const char **reason) {
     }
     if (c->disc_mode == 1 && (c->master_ip[0] == '\0' || c->source_port == 0 || c->stream_port == 0)) {
         *reason = "disc_mode=1 needs master_ip + source_port + stream_port";
+        return false;
+    }
+    // Every persisted configuration carries a management credential (design D4).
+    // Enforced HERE and not in each caller on purpose: config_save() funnels every
+    // write through this function, so no write path added later can quietly skip it
+    // — a much stronger guarantee than remembering to check in three places. The
+    // length rule lives where the plaintext is (auth_set_plain); by this point the
+    // credential is a hash, and only its presence and work factor are checkable.
+    if (c->cred_iters == 0) {
+        *reason = "management credential required (set it over USB or the portal)";
+        return false;
+    }
+    if (c->cred_iters < ONDAIRE_KDF_MIN_ITERS) {
+        *reason = "management credential hashed below this node's minimum work factor";
         return false;
     }
     return true;
@@ -175,6 +204,9 @@ bool config_save(void) {
     nvs_set_str(h, "master_ip", g.master_ip);
     nvs_set_u16(h, "source_port", g.source_port);
     nvs_set_u16(h, "stream_port", g.stream_port);
+    nvs_set_blob(h, "cred_salt", g.cred_salt, sizeof g.cred_salt);
+    nvs_set_blob(h, "cred_hash", g.cred_hash, sizeof g.cred_hash);
+    nvs_set_u32(h, "cred_iters", g.cred_iters);
     esp_err_t err = nvs_commit(h);
     nvs_close(h);
     return err == ESP_OK;

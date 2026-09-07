@@ -45,6 +45,27 @@ test:
   tags:
     - shared
 
+# 2a) Firmware host tests: the ESP32 sources' PURE logic (config_validate + the
+# management-credential hashing in auth.c), compiled with gcc against stub headers
+# and run here. No IDF, no device — see esp32/test/host/README.md for what this
+# deliberately does not cover. Runs on every pipeline: it takes seconds, and the
+# thing it guards (a node refusing an unauthenticated management surface) is not
+# something to discover on hardware.
+firmware-host-test:
+  stage: test
+  # Debian trixie for mbedtls 3.x specifically: the firmware uses
+  # mbedtls_pkcs5_pbkdf2_hmac_ext, which 2.28 predates and which mbedtls 4 removed
+  # along with pkcs5.h itself (Alpine already ships 4.x). ESP-IDF v5.4 is on 3.x, so
+  # this image is the one that compiles the same API the device does.
+  image: debian:trixie-slim
+  needs: []
+  script:
+    - apt-get update -qq
+    - apt-get install -y -qq --no-install-recommends build-essential libmbedtls-dev
+    - ./esp32/test/host/run.sh
+  tags:
+    - shared
+
 # 2b) Loopback end-to-end smoke: two nodes, gossip via --join (no multicast),
 # null sinks, the full scripts/e2e.sh. Opus/alsa dlopen probes simply report
 # the capability off inside the container; e2e's capability leg reads the

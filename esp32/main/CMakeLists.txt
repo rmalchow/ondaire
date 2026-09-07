@@ -3,6 +3,7 @@ idf_component_register(
         "app_main.c"
         "wire.c"
         "config.c"
+        "auth.c"
         "clock.c"
         "net_audio.c"
         "player.c"
@@ -38,4 +39,5 @@ idf_component_register(
         vfs
         json
         app_update
+        mbedtls
 )

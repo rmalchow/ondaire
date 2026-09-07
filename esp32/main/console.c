@@ -1,4 +1,5 @@
 #include "console.h"
+#include "auth.h"
 #include "config.h"
 #include "wire.h"
 #include "i2s_out.h"
@@ -54,6 +55,10 @@ static void do_get(void) {
     cJSON_AddStringToObject(c, "name", g->name);
     cJSON_AddStringToObject(c, "wifi_ssid", g->wifi_ssid);
     cJSON_AddBoolToObject(c, "wifi_set", g->wifi_pass[0] != '\0');   // never echo the password
+    // Whether a management credential exists — never the salt, hash or iteration
+    // count. Those are not the credential, but publishing them hands an attacker a
+    // free offline guessing target, and no caller needs them.
+    cJSON_AddBoolToObject(c, "cred_set", auth_configured(g));
     cJSON_AddNumberToObject(c, "i2s_bclk", g->i2s_bclk);
     cJSON_AddNumberToObject(c, "i2s_lrck", g->i2s_lrck);
     cJSON_AddNumberToObject(c, "i2s_dout", g->i2s_dout);
@@ -111,6 +116,17 @@ static void do_set(cJSON *cmd) {
     set_str(c, "master_ip", g->master_ip, sizeof g->master_ip);
     set_u16(c, "source_port", &g->source_port);
     set_u16(c, "stream_port", &g->stream_port);
+
+    // The management credential arrives as PLAINTEXT here and is hashed on the
+    // node. That is safe on this transport and only this one: reaching the USB
+    // console means holding the board. It is also the only way to set the FIRST
+    // credential or replace a forgotten one, neither of which can be authenticated
+    // with a current one — which is what keeps USB the recovery path.
+    cJSON *cred = cJSON_GetObjectItem(c, "cred");
+    if (cJSON_IsString(cred)) {
+        const char *why = NULL;
+        if (!auth_set_plain(g, cred->valuestring, &why)) { reply_err(why); return; }
+    }
 
     const char *reason = NULL;
     if (!config_validate(g, &reason)) { reply_err(reason ? reason : "invalid"); return; }

@@ -45,6 +45,16 @@ typedef struct {
     uint16_t source_port;
     uint16_t stream_port;
 
+    // Management credential (add-node-management-api). Stored ONLY as a per-node
+    // random salt + PBKDF2-SHA256 hash + the iteration count used, so a recovered
+    // flash dump holds nothing presentable — see auth.h. cred_iters == 0 means no
+    // credential is configured, and a node in that state runs no management server
+    // at all (design D3). The plaintext is never held here, never persisted, and
+    // never returned by any `get`.
+    uint8_t  cred_salt[16];
+    uint8_t  cred_hash[32];
+    uint32_t cred_iters;
+
     bool     has_apll;         // board capability (queue=1 servo); not persisted
 } ens_config_t;
 

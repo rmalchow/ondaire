@@ -1,12 +1,12 @@
 ## 1. Credential storage and validation
 
-- [ ] 1.1 Add the management credential to `ens_config_t` (`esp32/main/config.h`) as a salt + PBKDF2 hash + work factor, never the plaintext and never a form the API can return
-- [ ] 1.2 Persist and load it in `esp32/main/config.c` alongside the existing `nvs_set_str`/`get_str` fields
-- [ ] 1.3 Enforce the credential in `config_validate()` — empty or shorter than the minimum length fails with a reason. Enforce it there specifically, not in each caller: `config_save()` already funnels every write through it, so no future write path can bypass the rule (design D4)
-- [ ] 1.4 Write `esp32/main/auth.c` / `auth.h`: derive a PBKDF2-SHA256 hash via mbedtls with a per-node random salt, and verify a presented credential in constant time
-- [ ] 1.5 Accept the credential in the USB console's `set` (`esp32/main/console.c`) and confirm `get` reports only whether one is configured, never a recoverable value
-- [ ] 1.6 Add the required credential field to the captive-portal form and its `/save` handler (`esp32/main/provision.c`)
-- [ ] 1.7 Unit-test `config_validate()` for the empty and too-short cases, and `auth.c` for verify-accepts-correct, verify-rejects-wrong, and same-credential-different-salt-yields-different-hash
+- [x] 1.1 Add the management credential to `ens_config_t` (`esp32/main/config.h`) as a salt + PBKDF2 hash + work factor, never the plaintext and never a form the API can return
+- [x] 1.2 Persist and load it in `esp32/main/config.c` alongside the existing `nvs_set_str`/`get_str` fields
+- [x] 1.3 Enforce the credential in `config_validate()` — empty or shorter than the minimum length fails with a reason. Enforce it there specifically, not in each caller: `config_save()` already funnels every write through it, so no future write path can bypass the rule (design D4)
+- [x] 1.4 Write `esp32/main/auth.c` / `auth.h`: derive a PBKDF2-SHA256 hash via mbedtls with a per-node random salt, and verify a presented credential in constant time
+- [x] 1.5 Accept the credential in the USB console's `set` (`esp32/main/console.c`) and confirm `get` reports only whether one is configured, never a recoverable value
+- [x] 1.6 Add the required credential field to the captive-portal form and its `/save` handler (`esp32/main/provision.c`)
+- [x] 1.7 Unit-test `config_validate()` for the empty and too-short cases, and `auth.c` for verify-accepts-correct, verify-rejects-wrong, and same-credential-different-salt-yields-different-hash
 
 ## 2. Management HTTP server
 

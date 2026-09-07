@@ -23,6 +23,7 @@
 #include "control.h"
 #include "mdns_adv.h"
 #include "mgmt.h"
+#include "ota.h"
 #include "provision.h"
 #include "wire.h"
 
@@ -50,6 +51,14 @@ static void services_task(void *arg) {
     // two httpd instances can never coexist — RAM is budgeted for one.
     mgmt_start(cfg->mgmt_port);
     mdns_adv_start();
+
+    // The rollback gate. A freshly installed image is on probation until this runs,
+    // and any reset before it boots the PREVIOUS firmware instead. It is called here
+    // — after an IP and after the advert registered — and deliberately not at
+    // app_main entry, because the failure worth surviving is exactly a change that
+    // boots fine and cannot get back on the network. Cancelling the rollback before
+    // proving that would make such a change permanent and the speaker unreachable.
+    ota_mark_healthy();
 
     if (cfg->disc_mode == 1) {
         // Fixed-master bench fallback (PLAYER §11): self-attach, no master driving.

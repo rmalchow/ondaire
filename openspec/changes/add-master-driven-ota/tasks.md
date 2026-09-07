@@ -44,15 +44,15 @@
 
 ## 5. Firmware OTA path
 
-- [ ] 5.1 Add `esp_http_client` to `esp32/main/CMakeLists.txt` (alongside the already-declared, currently-unused `app_update`)
-- [ ] 5.2 Enable `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` in `esp32/sdkconfig.defaults` and confirm every board still builds and fits its OTA slot
-- [ ] 5.3 Write `esp32/main/ota.c` / `ota.h`: an update state machine on a dedicated task at priority 4 (below `ctrl_rx` 19 and `ctrl_st` 9), with the phases idle / downloading / verifying / pending-reboot / failed and the failure reasons wrong-board, bad-digest, http-failed, no-space, playing
-- [ ] 5.4 Implement the pre-transfer guards, in order and before any HTTP connection is opened: board-profile `strcmp` against `BOARD_PROFILE`; digest equal to the running firmware (no-op); already downloading this digest (no-op); player currently `PLAYING` (reject with reason)
-- [ ] 5.5 Stream the body into the inactive partition via `esp_ota_begin`/`write`/`end`, hashing as it goes, in paced chunks with a yield between them (design D6 — an unpaced bulk transfer bufferbloats the link, the same failure `tweak-wifi-performance` paces the TCP prime burst to avoid)
-- [ ] 5.6 Verify SHA-256 and byte count, and let ESP-IDF's own descriptor check reject a wrong chip target, before calling `esp_ota_set_boot_partition`; on any failure leave the boot partition untouched
-- [ ] 5.7 Implement the deferred reboot: reboot immediately if idle, otherwise hold in pending-reboot until playback stops or a bounded wait elapses
+- [x] 5.1 Add `esp_http_client` to `esp32/main/CMakeLists.txt` (alongside the already-declared, currently-unused `app_update`)
+- [x] 5.2 Enable `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE` in `esp32/sdkconfig.defaults` and confirm every board still builds and fits its OTA slot
+- [x] 5.3 Write `esp32/main/ota.c` / `ota.h`: an update state machine on a dedicated task at priority 4 (below `ctrl_rx` 19 and `ctrl_st` 9), with the phases idle / downloading / verifying / pending-reboot / failed and the failure reasons wrong-board, bad-digest, http-failed, no-space, playing
+- [x] 5.4 Implement the pre-transfer guards, in order and before any HTTP connection is opened: board-profile `strcmp` against `BOARD_PROFILE`; digest equal to the running firmware (no-op); already downloading this digest (no-op); player currently `PLAYING` (reject with reason)
+- [x] 5.5 Stream the body into the inactive partition via `esp_ota_begin`/`write`/`end`, hashing as it goes, in paced chunks with a yield between them (design D6 — an unpaced bulk transfer bufferbloats the link, the same failure `tweak-wifi-performance` paces the TCP prime burst to avoid)
+- [x] 5.6 Verify SHA-256 and byte count, and let ESP-IDF's own descriptor check reject a wrong chip target, before calling `esp_ota_set_boot_partition`; on any failure leave the boot partition untouched
+- [x] 5.7 Implement the deferred reboot: reboot immediately if idle, otherwise hold in pending-reboot until playback stops or a bounded wait elapses
 - [ ] 5.8 Expose the state machine's entry point to the management server's `POST /api/update` handler (`add-node-management-api` task 5.1), and add the phase/progress fields to `esp32/main/status.c`'s `status_build()`
-- [ ] 5.9 Advertise `ota=1` in `esp32/main/mdns_adv.c` — added in THIS section, not with `ver`/`board` in §2, because the key is a promise that the node will honour an update order and must not be true before 5.3-5.8 land (design D9a)
+- [x] 5.9 Advertise `ota=1` in `esp32/main/mdns_adv.c` — added in THIS section, not with `ver`/`board` in §2, because the key is a promise that the node will honour an update order and must not be true before 5.3-5.8 land (design D9a)
 - [ ] 5.10 Implement the rollback gate in `esp32/main/app_main.c`: call `esp_ota_mark_app_valid_cancel_rollback()` only after `services_task` has an IP *and* `mdns_adv_start()` succeeded — not at `app_main` entry (design D7: a bad `netif.c` change must be recoverable, which is the exact class of change that motivated this feature)
 
 ## 6. Master-side dispatch

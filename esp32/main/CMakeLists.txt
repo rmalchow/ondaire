@@ -6,6 +6,7 @@ idf_component_register(
         "auth.c"
         "cfgapi.c"
         "mgmt.c"
+        "ota.c"
         "clock.c"
         "net_audio.c"
         "player.c"
@@ -31,6 +32,7 @@ idf_component_register(
         esp_event
         esp_timer
         esp_http_server
+        esp_http_client
         driver
         esp_driver_i2s
         esp_driver_i2c

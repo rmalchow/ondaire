@@ -37,9 +37,9 @@
 
 ## 5. Firmware update endpoint
 
-- [ ] 5.1 Implement `POST /api/update` accepting image URL, SHA-256, length and board profile, answering immediately without waiting for the update
-- [ ] 5.2 Return distinct responses for accepted, refused-because-playing, refused-because-wrong-board, and unauthenticated
-- [ ] 5.3 Hand off to the OTA state machine from `add-master-driven-ota` task group 5 (this task depends on that one being implemented first)
+- [x] 5.1 Implement `POST /api/update` accepting image URL, SHA-256, length and board profile, answering immediately without waiting for the update
+- [x] 5.2 Return distinct responses for accepted, refused-because-playing, refused-because-wrong-board, and unauthenticated
+- [x] 5.3 Hand off to the OTA state machine from `add-master-driven-ota` task group 5 (this task depends on that one being implemented first)
 
 ## 6. Master-side authenticating client
 

@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "mbedtls/base64.h"
+#include "ota.h"
 
 static const char *TAG = "mgmt";
 
@@ -257,6 +258,86 @@ static esp_err_t h_credential(httpd_req_t *req) {
     return rc;
 }
 
+// Firmware install. Authenticated — this and credential rotation are the two verbs
+// that are, because this is the one that puts new code on the device. Answers
+// immediately with accepted or a specific refusal; the transfer runs behind it, and
+// progress is watched over STATUS rather than by holding this request open.
+static esp_err_t h_update(httpd_req_t *req) {
+    if (!authed(req)) return ESP_OK;
+    char *body = read_body(req);
+    if (!body) return reply_err(req, "400 Bad Request", "missing or oversized body");
+
+    cJSON *root = cJSON_Parse(body);
+    free(body);
+    if (!root) return reply_err(req, "400 Bad Request", "invalid json");
+
+    const cJSON *url = cJSON_GetObjectItem(root, "url");
+    const cJSON *sha = cJSON_GetObjectItem(root, "sha256");
+    const cJSON *size = cJSON_GetObjectItem(root, "size");
+    const cJSON *board = cJSON_GetObjectItem(root, "board");
+
+    esp_err_t rc;
+    ota_order_t order;
+    memset(&order, 0, sizeof order);
+
+    if (!cJSON_IsString(url) || !cJSON_IsString(sha) ||
+        !cJSON_IsNumber(size) || !cJSON_IsString(board)) {
+        rc = reply_err(req, "400 Bad Request", "need url, sha256, size and board");
+    } else if (strlen(url->valuestring) >= sizeof order.url) {
+        rc = reply_err(req, "400 Bad Request", "url too long");
+    } else if (strlen(board->valuestring) >= sizeof order.board) {
+        rc = reply_err(req, "400 Bad Request", "board too long");
+    } else if (strlen(sha->valuestring) != sizeof order.sha256 * 2 ||
+               !auth_hex_decode(sha->valuestring, strlen(sha->valuestring),
+                                order.sha256, sizeof order.sha256)) {
+        rc = reply_err(req, "400 Bad Request", "sha256 must be 64 hex characters");
+    } else if (size->valuedouble <= 0) {
+        rc = reply_err(req, "400 Bad Request", "size must be positive");
+    } else {
+        strncpy(order.url, url->valuestring, sizeof order.url - 1);
+        strncpy(order.board, board->valuestring, sizeof order.board - 1);
+        order.size = (uint32_t)size->valuedouble;
+
+        ota_fail_t why = OTA_FAIL_NONE;
+        cJSON *o = cJSON_CreateObject();
+        const char *status = "200 OK";
+        switch (ota_begin(&order, &why)) {
+        case OTA_ACCEPTED:
+            cJSON_AddTrueToObject(o, "ok");
+            cJSON_AddStringToObject(o, "state", "accepted");
+            break;
+        case OTA_ALREADY_RUNNING:
+            cJSON_AddTrueToObject(o, "ok");
+            cJSON_AddStringToObject(o, "state", "already-running");
+            break;
+        case OTA_IN_PROGRESS:
+            cJSON_AddTrueToObject(o, "ok");
+            cJSON_AddStringToObject(o, "state", "in-progress");
+            break;
+        case OTA_REFUSED:
+        default:
+            cJSON_AddFalseToObject(o, "ok");
+            cJSON_AddStringToObject(o, "state", "refused");
+            // A named reason, not a generic failure: "this speaker is playing" tells
+            // the operator to try again in a minute, "wrong board" tells them the
+            // catalog is wrong, and the two want completely different responses.
+            switch (why) {
+            case OTA_FAIL_WRONG_BOARD: cJSON_AddStringToObject(o, "err", "image is for a different board"); break;
+            case OTA_FAIL_PLAYING:     cJSON_AddStringToObject(o, "err", "node is playing"); break;
+            case OTA_FAIL_BUSY:        cJSON_AddStringToObject(o, "err", "another update is already running"); break;
+            case OTA_FAIL_NO_SPACE:    cJSON_AddStringToObject(o, "err", "image larger than the update slot"); break;
+            default:                   cJSON_AddStringToObject(o, "err", "update could not be started"); break;
+            }
+            cJSON_AddNumberToObject(o, "reason", (double)why);
+            status = "409 Conflict";
+            break;
+        }
+        rc = reply_json(req, status, o);
+    }
+    cJSON_Delete(root);
+    return rc;
+}
+
 // --- lifecycle --------------------------------------------------------------
 
 bool mgmt_start(uint16_t port) {
@@ -283,6 +364,7 @@ bool mgmt_start(uint16_t port) {
         { .uri = "/api/config",     .method = HTTP_POST, .handler = h_post_config },
         { .uri = "/api/reboot",     .method = HTTP_POST, .handler = h_reboot },
         { .uri = "/api/credential", .method = HTTP_POST, .handler = h_credential },
+        { .uri = "/api/update",     .method = HTTP_POST, .handler = h_update },
     };
     for (size_t i = 0; i < sizeof routes / sizeof routes[0]; i++)
         httpd_register_uri_handler(s_srv, &routes[i]);

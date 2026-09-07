@@ -49,7 +49,12 @@ enum { WIRE_TRANSPORT_UDP = 0, WIRE_TRANSPORT_TCP = 1 };
 // telemetry (rssi, free_heap_kb, cpu_idle_pct, reset_reason) at offset 103. The
 // master decodes v1 as a MINIMUM length and reads the health fields only when
 // present, so old/new firmware and old/new master interoperate freely.
-#define WIRE_STATUS_LEN    108
+// v3 appends the update phase/progress/reason at offset 108. Decoders treat the
+// PREVIOUS length as a valid minimum and read the new fields only when present, so a
+// new master reading an old node's STATUS reports the phase as unknown, and an old
+// master reading a new node's simply ignores the tail.
+#define WIRE_STATUS_LEN    111
+#define WIRE_STATUS_LEN_V2 108
 #define WIRE_STATUS_LEN_V1 103
 
 // STATUS flag bits (§6.3).
@@ -100,6 +105,10 @@ typedef struct {
     uint16_t free_heap_kb;       // esp_get_free_heap_size() / 1024
     uint8_t  cpu_idle_pct;       // FreeRTOS idle-time %, 0..100 (0 = unavailable)
     uint8_t  reset_reason;       // esp_reset_reason() captured at boot
+    // v3: firmware update telemetry. ota_phase / ota_fail values from ota.h.
+    uint8_t  ota_phase;
+    uint8_t  ota_progress;   // 0..100, meaningful while downloading
+    uint8_t  ota_reason;     // failure reason when the phase is FAILED
 } wire_status_t;
 
 // Header encode/decode. enc writes WIRE_HEADER_SIZE bytes; returns size.

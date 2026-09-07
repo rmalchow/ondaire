@@ -5,6 +5,13 @@
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
 
+# --- OTA rollback: the bootloader marks a freshly installed app as on probation and
+#     reverts to the previous one unless the app cancels the rollback itself. Without
+#     this the whole safety story of an over-the-air update is missing: an image that
+#     boots but cannot rejoin the network would be permanent, and the recovery a USB
+#     cable and a ladder. ota.c cancels it only after an IP + a registered advert. ---
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
+
 # --- Performance: the audio + servo loops want -O2 ---
 CONFIG_COMPILER_OPTIMIZATION_PERF=y
 

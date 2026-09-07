@@ -87,6 +87,14 @@ bool mdns_adv_start(void) {
         { "ver",     app->version },
         { "board",   BOARD_PROFILE },
         { "mgmt",    mgmt },
+        // `ota=1` is a PROMISE that this firmware honours an update order, not a
+        // description of its version. The master requires it before offering an
+        // update, because a version number cannot answer the question: `ver` and
+        // `board` shipped before the update path existed, so firmware exists that
+        // names a version and would silently drop the order — leaving a speaker
+        // apparently updating forever. Advertised here only because ota.c is built
+        // into this image.
+        { "ota",     "1" },
         { "codecs",  "opus,pcm" },
         { "rate",    rate },
         { "hwvol",   "0" },

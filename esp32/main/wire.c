@@ -85,5 +85,9 @@ int wire_status_encode(uint8_t *p, size_t cap, const wire_status_t *s) {
     put_u16(p + 104, s->free_heap_kb);
     p[106] = s->cpu_idle_pct;
     p[107] = s->reset_reason;
+    // v3 update telemetry at offset 108.
+    p[108] = s->ota_phase;
+    p[109] = s->ota_progress;
+    p[110] = s->ota_reason;
     return WIRE_STATUS_LEN;
 }

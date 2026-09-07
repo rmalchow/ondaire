@@ -266,7 +266,7 @@ firmware-index:
         echo "merging forward from $CATALOG_URL"
       elif [ "$code" = "404" ]; then
         echo "no catalog published yet (404) — bootstrapping a new one"
-        echo '"'"'{"schema":1,"boards":{}}'"'"' > prev.json
+        printf '%s\n' '{"schema":1,"boards":{}}' > prev.json
       else
         echo "ERROR: cannot read $CATALOG_URL (http $code) — refusing to publish a"
         echo "catalog that would drop previously published versions."

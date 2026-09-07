@@ -22,6 +22,7 @@
 #include "net_audio.h"
 #include "control.h"
 #include "mdns_adv.h"
+#include "mgmt.h"
 #include "provision.h"
 #include "wire.h"
 
@@ -42,6 +43,12 @@ static void services_task(void *arg) {
     net_audio_init();
     ens_config_t *cfg = config_get();
     control_init(cfg->control_port);
+    // Management API, before the advert so the port is known when we announce it.
+    // Starts only if a credential is configured; a node without one stays a perfectly
+    // good speaker with no remote administration (design D3). Note this runs ONLY on
+    // the has-an-IP path, and the captive portal runs only on the other one, so the
+    // two httpd instances can never coexist — RAM is budgeted for one.
+    mgmt_start(cfg->mgmt_port);
     mdns_adv_start();
 
     if (cfg->disc_mode == 1) {

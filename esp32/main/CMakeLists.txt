@@ -4,6 +4,8 @@ idf_component_register(
         "wire.c"
         "config.c"
         "auth.c"
+        "cfgapi.c"
+        "mgmt.c"
         "clock.c"
         "net_audio.c"
         "player.c"

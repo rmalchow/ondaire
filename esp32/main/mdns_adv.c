@@ -8,6 +8,7 @@
 #include "esp_app_desc.h"
 #include "esp_log.h"
 #include "mdns.h"
+#include "mgmt.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -52,9 +53,14 @@ bool mdns_adv_start(void) {
     // `name` TXT key instead (parse.go → Peer.Name), matching the reference nodes.
     mdns_instance_name_set(idhex);
 
-    char ctrl[8], rate[8];
+    char ctrl[8], rate[8], mgmt[8];
     snprintf(ctrl, sizeof ctrl, "%u", (unsigned)cfg->control_port);
     snprintf(rate, sizeof rate, "%u", (unsigned)WIRE_SAMPLE_RATE);
+    // The management API's port, or "0" when it is not running — which is the state
+    // of every node with no credential configured. Advertising 0 rather than
+    // omitting the key keeps the answer explicit: the node is saying "no management
+    // surface here", not staying silent about one.
+    snprintf(mgmt, sizeof mgmt, "%u", (unsigned)mgmt_port());
 
     // Advertise both codecs: the jitter buffer holds full PCM frames in PSRAM and
     // the TCP path carries them, so a PCM group works (opus stays preferred over
@@ -80,6 +86,7 @@ bool mdns_adv_start(void) {
         { "name",    cfg->name },
         { "ver",     app->version },
         { "board",   BOARD_PROFILE },
+        { "mgmt",    mgmt },
         { "codecs",  "opus,pcm" },
         { "rate",    rate },
         { "hwvol",   "0" },

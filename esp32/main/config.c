@@ -97,6 +97,7 @@ ens_config_t *config_load(void) {
         g.codec_pref = get_u8(h, "codec", 0);
         g.buffer_ms = get_u16(h, "buffer_ms", 150);
         g.control_port = get_u16(h, "control_port", CONFIG_ONDAIRE_CONTROL_PORT);
+        g.mgmt_port = get_u16(h, "mgmt_port", CONFIG_ONDAIRE_MGMT_PORT);
         g.vol = get_u8(h, "vol", 60);
         g.min_rssi = get_i8(h, "min_rssi", 0);   // 0 = roaming disabled by default
         g.disc_mode = get_u8(h, "disc_mode", 0);
@@ -139,6 +140,12 @@ bool config_validate(const ens_config_t *c, const char **reason) {
     if (c->i2c_sda >= 0 && !pin_ok(c->i2c_sda)) { *reason = "i2c_sda out of range"; return false; }
     if (c->i2c_scl >= 0 && !pin_ok(c->i2c_scl)) { *reason = "i2c_scl out of range"; return false; }
     if (c->control_port == 0) { *reason = "control_port must be > 0"; return false; }
+    if (c->mgmt_port == 0) { *reason = "mgmt_port must be > 0"; return false; }
+    // The server takes port+1 for its control socket, so an adjacent pair collides.
+    if (c->mgmt_port == c->control_port || c->mgmt_port + 1 == c->control_port) {
+        *reason = "mgmt_port collides with control_port";
+        return false;
+    }
     if (c->buffer_ms < 20 || c->buffer_ms > 2000) { *reason = "buffer_ms out of range (20..2000)"; return false; }
     if (c->dac > 3) { *reason = "dac must be 0..3 (0=PCM510x/MAX98357 1=PCM5122 2=TAS58xx 3=MA12070P)"; return false; }
     if (c->codec_pref > 1) { *reason = "codec must be 0 (opus) or 1 (pcm)"; return false; }
@@ -198,6 +205,7 @@ bool config_save(void) {
     nvs_set_u8(h, "codec", g.codec_pref);
     nvs_set_u16(h, "buffer_ms", g.buffer_ms);
     nvs_set_u16(h, "control_port", g.control_port);
+    nvs_set_u16(h, "mgmt_port", g.mgmt_port);
     nvs_set_u8(h, "vol", g.vol);
     nvs_set_i8(h, "min_rssi", g.min_rssi);
     nvs_set_u8(h, "disc_mode", g.disc_mode);

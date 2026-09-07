@@ -41,6 +41,14 @@ menu "ondaire playback node"
             UDP port advertised over mDNS where the master sends ATTACH / DETACH /
             SETVOL etc. (PLAYER §4). Overridable in NVS.
 
+    config ONDAIRE_MGMT_PORT
+        int "Default management API port"
+        default 9301
+        help
+            TCP port for the authenticated management HTTP server (mgmt.c),
+            advertised over mDNS as `mgmt=`. Only served when the node has a
+            management credential configured. Overridable in NVS.
+
     config ONDAIRE_STA_CONNECT_TIMEOUT_MS
         int "Wi-Fi connect timeout before falling into the captive portal (ms)"
         default 30000

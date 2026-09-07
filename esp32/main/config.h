@@ -28,6 +28,7 @@ typedef struct {
     uint8_t  codec_pref;       // advertised codec pref: 0 = opus, 1 = pcm
     uint16_t buffer_ms;        // playout lead default (master overrides via ATTACH)
     uint16_t control_port;     // CONTROL_PORT advertised over mDNS
+    uint16_t mgmt_port;        // management HTTP API (mgmt.c); advertised as mDNS `mgmt`
     uint8_t  vol;              // last volume 0..100, restored on boot
 
     // Roaming trigger: when the CONNECTED AP's averaged RSSI falls below this

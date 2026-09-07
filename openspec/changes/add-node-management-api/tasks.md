@@ -10,20 +10,20 @@
 
 ## 2. Management HTTP server
 
-- [ ] 2.1 Write `esp32/main/mgmt.c` / `mgmt.h`: a second `esp_http_server` instance, started from `services_task` in `app_main.c` once the node has an IP
-- [ ] 2.2 Refuse to start the server when no credential is configured (design D3) — the surface must not exist rather than exist unauthenticated
-- [ ] 2.3 Ensure the portal and the management server are never running simultaneously, so RAM is budgeted for one `httpd` instance and not two
-- [ ] 2.4 Add Basic authentication as a gate in front of every route, including reads; verify against the stored salted hash, and apply a fixed delay on failure without ever locking out permanently
-- [ ] 2.5 Advertise the management port as an mDNS TXT key in `esp32/main/mdns_adv.c`
-- [ ] 2.6 Add `esp_http_server` as an explicit dependency and `mbedtls` for PBKDF2-SHA256 in `esp32/main/CMakeLists.txt`
+- [x] 2.1 Write `esp32/main/mgmt.c` / `mgmt.h`: a second `esp_http_server` instance, started from `services_task` in `app_main.c` once the node has an IP
+- [x] 2.2 Refuse to start the server when no credential is configured (design D3) — the surface must not exist rather than exist unauthenticated
+- [x] 2.3 Ensure the portal and the management server are never running simultaneously, so RAM is budgeted for one `httpd` instance and not two
+- [x] 2.4 Add Basic authentication as a gate in front of every route, including reads; verify against the stored salted hash, and apply a fixed delay on failure without ever locking out permanently
+- [x] 2.5 Advertise the management port as an mDNS TXT key in `esp32/main/mdns_adv.c`
+- [x] 2.6 Add `esp_http_server` as an explicit dependency and `mbedtls` for PBKDF2-SHA256 in `esp32/main/CMakeLists.txt`
 
 ## 3. Configuration verbs over HTTP
 
-- [ ] 3.1 Refactor the console's `do_get`/`do_set` in `esp32/main/console.c` so the configuration logic is transport-independent, then call it from both the console and the management server (design D5 — two independently-written config surfaces drift)
-- [ ] 3.2 Implement `GET` configuration: returns the current config, excluding the credential and the Wi-Fi password
-- [ ] 3.3 Implement `POST` configuration: same validation and persistence as the console, with the credential excluded from the ordinary config fields — it has its own route
-- [ ] 3.4 Implement reboot
-- [ ] 3.5 Implement the credential-change route: authenticate with the current credential, accept the new one **pre-hashed** with its salt and work factor, reject a plaintext new credential, and enforce the node's minimum work factor rather than trusting the client's (design D2)
+- [x] 3.1 Refactor the console's `do_get`/`do_set` in `esp32/main/console.c` so the configuration logic is transport-independent, then call it from both the console and the management server (design D5 — two independently-written config surfaces drift)
+- [x] 3.2 Implement `GET` configuration: returns the current config, excluding the credential and the Wi-Fi password
+- [x] 3.3 Implement `POST` configuration: same validation and persistence as the console, with the credential excluded from the ordinary config fields — it has its own route
+- [x] 3.4 Implement reboot
+- [x] 3.5 Implement the credential-change route: authenticate with the current credential, accept the new one **pre-hashed** with its salt and work factor, reject a plaintext new credential, and enforce the node's minimum work factor rather than trusting the client's (design D2)
 - [ ] 3.6 Provide the client-side hashing for the credential change in the master and in whatever browser form the node serves, so the plaintext never leaves the client
 - [ ] 3.7 Add a test asserting a value rejected by the console is rejected identically over HTTP, and that a value set over one is visible over the other
 

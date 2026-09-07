@@ -33,6 +33,7 @@ static ens_config_t valid_config(void) {
     c.dac = 0; c.codec_pref = 0;
     c.buffer_ms = 150;
     c.control_port = 9300;
+    c.mgmt_port = 9301;
     c.vol = 60;
     c.min_rssi = 0;
     c.disc_mode = 0;
@@ -66,6 +67,21 @@ static void test_validate_accepts_a_configured_credential(void) {
     const char *reason = NULL;
     CHECK(config_validate(&c, &reason), "a fully configured node must validate: %s",
           reason ? reason : "(no reason)");
+}
+
+// The management port must not collide with the control port — the server takes
+// port+1 for its own control socket, so an adjacent pair is a collision too.
+static void test_validate_rejects_colliding_mgmt_port(void) {
+    ens_config_t c = valid_config();
+    const char *reason = NULL;
+    c.mgmt_port = c.control_port;
+    CHECK(!config_validate(&c, &reason), "identical ports must be rejected");
+    c.mgmt_port = (uint16_t)(c.control_port - 1);   // its ctrl socket would be control_port
+    CHECK(!config_validate(&c, &reason), "adjacent ports must be rejected");
+    CHECK(reason && strstr(reason, "collides"), "reason should say collides, got %s",
+          reason ? reason : "(null)");
+    c.mgmt_port = 0;
+    CHECK(!config_validate(&c, &reason), "port 0 must be rejected");
 }
 
 // The credential rule must not have displaced the rules that were already there.
@@ -197,6 +213,7 @@ int main(void) {
         { "validate rejects a missing credential", test_validate_rejects_missing_credential },
         { "validate rejects a weak work factor", test_validate_rejects_weak_work_factor },
         { "validate accepts a configured credential", test_validate_accepts_a_configured_credential },
+        { "validate rejects a colliding mgmt port", test_validate_rejects_colliding_mgmt_port },
         { "validate still catches pin collisions", test_validate_still_catches_pin_collisions },
         { "too-short credential is rejected", test_too_short_credential_is_rejected },
         { "minimum length is the boundary", test_minimum_length_is_the_boundary },

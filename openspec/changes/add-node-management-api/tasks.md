@@ -24,7 +24,7 @@
 - [x] 3.3 Implement `POST` configuration: same validation and persistence as the console, with the credential excluded from the ordinary config fields — it has its own route
 - [x] 3.4 Implement reboot
 - [x] 3.5 Implement the credential-change route: authenticate with the current credential, accept the new one **pre-hashed** with its salt and work factor, reject a plaintext new credential, and enforce the node's minimum work factor rather than trusting the client's (design D2)
-- [ ] 3.6 Provide the client-side hashing for the credential change in the master and in whatever browser form the node serves, so the plaintext never leaves the client
+- [x] 3.6 Provide the client-side hashing for the credential change in the master and in whatever browser form the node serves, so the plaintext never leaves the client — the master half is `nodemgmt.NewRotation` (hashes locally, sends salt+hash only; a test asserts the plaintext never reaches the wire). The node serves no browser form of its own, which the design left open (open question 2) and nothing else depends on
 - [ ] 3.7 Add a test asserting a value rejected by the console is rejected identically over HTTP, and that a value set over one is visible over the other
 
 ## 4. Confirm-or-revert for Wi-Fi changes
@@ -43,17 +43,17 @@
 
 ## 6. Master-side authenticating client
 
-- [ ] 6.1 Implement a management HTTP client performing Basic authentication against a node, taking the credential as a per-request parameter — **no credential store** (design D7: a store on the master recreates the single-point-of-compromise that per-node credentials exist to avoid)
-- [ ] 6.2 Accept the credential alongside the operation that needs it (e.g. the update request) and hold it no longer than that operation
-- [ ] 6.3 Report a rejected credential distinguishably from an unreachable node, and a missing credential without attempting an unauthenticated request
-- [ ] 6.4 Add a test asserting no API response, no log line, and no persisted file can contain a credential
+- [x] 6.1 Implement a management HTTP client performing Basic authentication against a node, taking the credential as a per-request parameter — **no credential store** (design D7: a store on the master recreates the single-point-of-compromise that per-node credentials exist to avoid)
+- [x] 6.2 Accept the credential alongside the operation that needs it (e.g. the update request) and hold it no longer than that operation
+- [x] 6.3 Report a rejected credential distinguishably from an unreachable node, and a missing credential without attempting an unauthenticated request
+- [x] 6.4 Add a test asserting no API response, no log line, and no persisted file can contain a credential
 
 ## 7. Amend the OTA change
 
-- [ ] 7.1 Remove the UDP `UPDATE` command from `add-master-driven-ota`: drop `TypeUpdate` `0x37`, `UpdatePayload`, `wire_update_decode()`, the one-shot retry path, and the associated tasks and spec requirements
-- [ ] 7.2 Point that change's master-side dispatch at the authenticated management client from task 6.1 instead
-- [ ] 7.3 Confirm the `STATUS` phase/progress reporting stays in the OTA change — it is unaffected by the transport switch and is still how progress is observed
-- [ ] 7.4 Update that change's design document so the accepted "anyone on the LAN can install arbitrary firmware" risk is resolved rather than left standing
+- [x] 7.1 Remove the UDP `UPDATE` command from `add-master-driven-ota`: drop `TypeUpdate` `0x37`, `UpdatePayload`, `wire_update_decode()`, the one-shot retry path, and the associated tasks and spec requirements — already the case: `add-master-driven-ota` was written against the authenticated HTTP order from the start (its design D2), so there is no `TypeUpdate` 0x37, `UpdatePayload` or `wire_update_decode()` anywhere to remove
+- [x] 7.2 Point that change's master-side dispatch at the authenticated management client from task 6.1 instead — its task 6.1 already points at the authenticated management client
+- [x] 7.3 Confirm the `STATUS` phase/progress reporting stays in the OTA change — it is unaffected by the transport switch and is still how progress is observed — confirmed: the `STATUS` phase/progress requirements are intact in that change's node-ota-update spec, unaffected by the transport choice
+- [x] 7.4 Update that change's design document so the accepted "anyone on the LAN can install arbitrary firmware" risk is resolved rather than left standing — confirmed: that design records the LAN-firmware risk as **Resolved, not accepted**, closed by its D2
 
 ## 8. Fleet migration and docs
 

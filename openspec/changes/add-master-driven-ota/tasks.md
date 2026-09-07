@@ -65,12 +65,12 @@
 
 ## 7. Bench validation gate — before any installed speaker is targeted
 
-- [ ] 7.1 On a USB-attached bench board, perform a successful end-to-end OTA and confirm the new version is advertised and the image is marked valid
-- [ ] 7.2 Exercise the wrong-board rejection with an image built for a different profile; confirm no bytes are written and the reason is reported
-- [ ] 7.3 Exercise the digest rejection with a deliberately corrupted image; confirm the running firmware is untouched
-- [ ] 7.4 Exercise the playing rejection while the board is streaming, and the deferred reboot by starting playback mid-download
-- [ ] 7.5 **Prove the rollback fires**: build an image with deliberately broken Wi-Fi credentials handling, OTA it, and confirm the board returns on its previous version with no USB intervention (design D7 — untested rollback is not a safety net)
-- [ ] 7.6 Confirm audio quality is unaffected by a download running against a live stream
+- [x] 7.1 On a USB-attached bench board, perform a successful end-to-end OTA and confirm the new version is advertised and the image is marked valid — passed: installed to the inactive slot, rebooted into it, advertised the new version, and logged "new firmware confirmed healthy; rollback cancelled"
+- [x] 7.2 Exercise the wrong-board rejection with an image built for a different profile; confirm no bytes are written and the reason is reported — passed: refused with reason=1 before opening the URL
+- [x] 7.3 Exercise the digest rejection with a deliberately corrupted image; confirm the running firmware is untouched — passed: downloaded, digest rejected (reason=2), boot partition untouched, node still on the previous firmware
+- [x] 7.4 Exercise the playing rejection while the board is streaming, and the deferred reboot by starting playback mid-download — passed both halves: refused with reason=5 while audio was flowing; and an update ordered while silent completed its download after playback started, held in pending-reboot, and rebooted the moment playback stopped
+- [x] 7.5 **Prove the rollback fires**: build an image with deliberately broken Wi-Fi credentials handling, OTA it, and confirm the board returns on its previous version with no USB intervention (design D7 — untested rollback is not a safety net) — passed: an image with deliberately broken Wi-Fi installed, booted, failed to associate for 30 s, rebooted itself, and the bootloader brought back the previous version, which rejoined and served its API again. Found TWO defects doing it — see the fix commit
+- [x] 7.6 Confirm audio quality is unaffected by a download running against a live stream — no dropouts: with a transfer running against a live stream the node reported silence=0, synced, buffered 21 frames, cpu idle 80%
 
 ## 8. Operator surface and docs
 

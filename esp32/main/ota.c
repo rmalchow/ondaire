@@ -153,7 +153,7 @@ done:
         // stops a speaker that is playing all evening from silently never applying
         // an update the operator believes landed.
         TickType_t deadline = xTaskGetTickCount() + pdMS_TO_TICKS(OTA_REBOOT_WAIT_MS);
-        while (player_attached() && xTaskGetTickCount() < deadline)
+        while (player_playing() && xTaskGetTickCount() < deadline)
             vTaskDelay(pdMS_TO_TICKS(500));
         ESP_LOGW(TAG, "rebooting into the new firmware");
         vTaskDelay(pdMS_TO_TICKS(200));
@@ -195,8 +195,10 @@ ota_offer_t ota_begin(const ota_order_t *order, ota_fail_t *why) {
 
     // Playing: refuse rather than compete with the audio path for the radio. The
     // operator can update this speaker in a moment, and a refusal that names the
-    // reason is a much better answer than a stutter.
-    if (player_attached()) {
+    // reason is a much better answer than a stutter. Note this asks whether audio is
+    // actually flowing, not whether the speaker belongs to a group — every speaker
+    // in use belongs to a group permanently.
+    if (player_playing()) {
         *why = OTA_FAIL_PLAYING;
         s.fail = OTA_FAIL_PLAYING;
         s.phase = OTA_PHASE_FAILED;

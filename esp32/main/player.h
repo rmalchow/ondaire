@@ -26,6 +26,7 @@ void player_set_cap(uint8_t cap_id, bool on);
 
 bool player_attached(void);
 bool player_got_frame(void);     // any frame accepted since arm (hello-retry gate)
+bool player_playing(void);       // rendering audio NOW (a frame within the last 2 s)
 bool player_starved(void);       // no fresh frame for > 2 s (RESTART trigger)
 
 void player_fill_status(wire_status_t *s);    // populate telemetry fields

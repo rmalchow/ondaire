@@ -237,6 +237,21 @@ void player_set_cap(uint8_t cap_id, bool on) { (void)cap_id; (void)on; /* no cap
 
 bool player_attached(void)  { lock(); bool a = p.attached;  unlock(); return a; }
 bool player_got_frame(void) { lock(); bool g = p.got_frame; unlock(); return g; }
+// Actually rendering audio right now: a frame arrived within the watchdog window.
+//
+// Deliberately NOT player_attached(). A speaker assigned to a room is attached
+// permanently — the master re-asserts ATTACH every second whether or not anything is
+// playing — so "attached" is the steady state of every speaker in use, and refusing
+// firmware updates on that basis would refuse them on every speaker that matters,
+// forever. What an update must not interrupt is sound, and sound means frames.
+bool player_playing(void) {
+    lock();
+    bool play = p.attached && p.got_frame &&
+                (clock_now_ns() - p.last_frame_ns <= WATCHDOG_NS);
+    unlock();
+    return play;
+}
+
 bool player_starved(void) {
     lock();
     bool s = p.got_frame && (clock_now_ns() - p.last_frame_ns > WATCHDOG_NS);

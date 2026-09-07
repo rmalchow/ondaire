@@ -86,8 +86,20 @@ void app_main(void) {
     // lives in PSRAM, so this is just good hygiene — it was load-bearing on the
     // 320 KB no-PSRAM parts, where player_init first OOMed Wi-Fi: "malloc buffer
     // fail / Expected to init N rx buffer").
-    bool have_wifi = cfg->wifi_ssid[0] != '\0';
-    if (have_wifi) netif_wifi_start(cfg->wifi_ssid, cfg->wifi_pass);
+    // A Wi-Fi change that arrived over the network is STAGED, not applied (design
+    // D6): we boot into it, and keep it only if it actually gets us onto the
+    // network. Try it FIRST — the live pair is the fallback, and it is known to have
+    // worked, so the order matters: trying the known-good one first would never
+    // exercise the new pair at all.
+    bool trying_pending = config_wifi_pending();
+    const char *ssid = trying_pending ? cfg->wifi_ssid_pending : cfg->wifi_ssid;
+    const char *pass = trying_pending ? cfg->wifi_pass_pending : cfg->wifi_pass;
+    if (trying_pending)
+        ESP_LOGW(TAG, "trying staged wifi credentials for \"%s\" (falling back to "
+                      "\"%s\" if they do not connect)", ssid, cfg->wifi_ssid);
+
+    bool have_wifi = ssid[0] != '\0';
+    if (have_wifi) netif_wifi_start(ssid, pass);
 
     if (!player_init(cfg)) { ESP_LOGE(TAG, "player init failed"); }
     encoder_init(cfg->enc_a, cfg->enc_b, cfg->enc_sw);
@@ -95,7 +107,37 @@ void app_main(void) {
 
     // Provisioned and connected → normal audio path. Bounded wait so a board whose
     // stored AP is gone doesn't block here forever; on timeout we fall into the portal.
-    if (have_wifi && netif_wait_ip(CONFIG_ONDAIRE_STA_CONNECT_TIMEOUT_MS)) {
+    bool up = have_wifi && netif_wait_ip(CONFIG_ONDAIRE_STA_CONNECT_TIMEOUT_MS);
+
+    if (trying_pending) {
+        // What counts as proof that the new credentials work: an IP address.
+        //
+        // The alternative considered was "the master has seen us", which is a
+        // stronger statement about the node being useful — and the wrong test,
+        // because it couples every Wi-Fi change to a master being switched on. A
+        // household whose master is off for the evening would have every speaker
+        // quietly revert. Getting an IP is self-contained, needs nothing else on the
+        // network to be running, and is exactly the thing a wrong SSID or a wrong
+        // passphrase fails to produce.
+        //
+        // It is not a perfect test: a node could associate to some other network of
+        // the same name and get an address there. That is the same failure the
+        // operator would have caused by typing that SSID at the speaker itself, and
+        // no reachability test we can run from here distinguishes it.
+        if (up) {
+            config_wifi_commit();
+        } else {
+            ESP_LOGW(TAG, "staged wifi credentials did not connect — reverting to \"%s\"",
+                     cfg->wifi_ssid);
+            config_wifi_discard();
+            if (cfg->wifi_ssid[0] != '\0' &&
+                netif_wifi_switch(cfg->wifi_ssid, cfg->wifi_pass)) {
+                up = netif_wait_ip(CONFIG_ONDAIRE_STA_CONNECT_TIMEOUT_MS);
+            }
+        }
+    }
+
+    if (up) {
         xTaskCreate(services_task, "services", 3072, NULL, 5, NULL);
         return;
     }
@@ -106,6 +148,9 @@ void app_main(void) {
     if (have_wifi) {
         ESP_LOGW(TAG, "no IP after %d ms — opening Wi-Fi captive portal",
                  CONFIG_ONDAIRE_STA_CONNECT_TIMEOUT_MS);
+        // Reaching here having tried the staged pair means the fallback failed too:
+        // the stored network is genuinely gone, not merely mis-typed. The staged
+        // pair has already been discarded, so the portal starts from the live one.
         provision_start(true);    // STA already inited; add the AP alongside it
     } else {
         ESP_LOGW(TAG, "no Wi-Fi configured — opening captive portal "

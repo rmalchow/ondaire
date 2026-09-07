@@ -5,6 +5,11 @@
 
 bool netif_wifi_start(const char *ssid, const char *pass);
 bool netif_wait_ip(int timeout_ms);   // timeout_ms < 0 = wait forever
+
+// Re-point the station at different credentials on an already-started stack, and
+// clear the got-IP state so netif_wait_ip() waits for the NEW association. Returns
+// false if Wi-Fi was never started.
+bool netif_wifi_switch(const char *ssid, const char *pass);
 bool netif_has_ip(void);
 
 // Connected-STA RSSI in dBm (negative), or 0 if not associated / unavailable.

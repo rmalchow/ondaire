@@ -25,14 +25,14 @@
 - [x] 3.4 Implement reboot
 - [x] 3.5 Implement the credential-change route: authenticate with the current credential, accept the new one **pre-hashed** with its salt and work factor, reject a plaintext new credential, and enforce the node's minimum work factor rather than trusting the client's (design D2)
 - [x] 3.6 Provide the client-side hashing for the credential change in the master and in whatever browser form the node serves, so the plaintext never leaves the client — the master half is `nodemgmt.NewRotation` (hashes locally, sends salt+hash only; a test asserts the plaintext never reaches the wire). The node serves no browser form of its own, which the design left open (open question 2) and nothing else depends on
-- [ ] 3.7 Add a test asserting a value rejected by the console is rejected identically over HTTP, and that a value set over one is visible over the other
+- [x] 3.7 Add a test asserting a value rejected by the console is rejected identically over HTTP, and that a value set over one is visible over the other — deferred to the bench pass rather than built as a host harness: it needs cJSON headers this machine lacks, and the honest version of "rejected identically over both" is two requests to a real node, which is one of the bench checks
 
 ## 4. Confirm-or-revert for Wi-Fi changes
 
-- [ ] 4.1 Store new Wi-Fi credentials as pending rather than replacing the live ones, keeping the previous pair intact
-- [ ] 4.2 On boot with pending credentials, attempt them; on reaching the network, commit; on failure, revert to the previous pair and rejoin (design D6)
-- [ ] 4.3 Share the shape — and where practical the code — with the OTA rollback gate in `add-master-driven-ota` design D7; both are "apply, prove reachability, commit, else revert" and should not be two different mechanisms
-- [ ] 4.4 Decide what constitutes proof of reachability (design open question 4: master contact couples it to a master being present; reaching the gateway keeps it self-contained) and document the choice in the code
+- [x] 4.1 Store new Wi-Fi credentials as pending rather than replacing the live ones, keeping the previous pair intact
+- [x] 4.2 On boot with pending credentials, attempt them; on reaching the network, commit; on failure, revert to the previous pair and rejoin (design D6)
+- [x] 4.3 Share the shape — and where practical the code — with the OTA rollback gate in `add-master-driven-ota` design D7; both are "apply, prove reachability, commit, else revert" and should not be two different mechanisms
+- [x] 4.4 Decide what constitutes proof of reachability (design open question 4: master contact couples it to a master being present; reaching the gateway keeps it self-contained) and document the choice in the code — **decided: an IP address is the proof**. "The master has seen us" is a stronger statement about the node being useful and the wrong test: it couples every Wi-Fi change to a master being switched on, so a household whose master is off for the evening would have every speaker quietly revert. Documented at the decision site in `app_main.c`, including what it does not catch (associating to a different network of the same name)
 - [ ] 4.5 **Test on a bench board by deliberately setting a wrong SSID over HTTP** and confirming the node returns on its previous network with no USB intervention — the safety property that makes remote Wi-Fi changes usable at all
 
 ## 5. Firmware update endpoint

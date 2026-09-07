@@ -80,6 +80,8 @@ ens_config_t *config_load(void) {
         char defname[33]; snprintf(defname, sizeof defname, "ondaire-%.4s", idhex);
         get_str(h, "wifi_ssid", g.wifi_ssid, sizeof g.wifi_ssid, "");
         get_str(h, "wifi_pass", g.wifi_pass, sizeof g.wifi_pass, "");
+        get_str(h, "wifi_ssid_p", g.wifi_ssid_pending, sizeof g.wifi_ssid_pending, "");
+        get_str(h, "wifi_pass_p", g.wifi_pass_pending, sizeof g.wifi_pass_pending, "");
         get_str(h, "name", g.name, sizeof g.name, defname);
         g.i2s_bclk = get_u8(h, "i2s_bclk", DEF_I2S_BCLK);
         g.i2s_lrck = get_u8(h, "i2s_lrck", DEF_I2S_LRCK);
@@ -188,6 +190,8 @@ bool config_save(void) {
     nvs_set_blob(h, "node_id", g.node_id, sizeof g.node_id);
     nvs_set_str(h, "wifi_ssid", g.wifi_ssid);
     nvs_set_str(h, "wifi_pass", g.wifi_pass);
+    nvs_set_str(h, "wifi_ssid_p", g.wifi_ssid_pending);
+    nvs_set_str(h, "wifi_pass_p", g.wifi_pass_pending);
     nvs_set_str(h, "name", g.name);
     nvs_set_u8(h, "i2s_bclk", g.i2s_bclk);
     nvs_set_u8(h, "i2s_lrck", g.i2s_lrck);
@@ -218,4 +222,59 @@ bool config_save(void) {
     esp_err_t err = nvs_commit(h);
     nvs_close(h);
     return err == ESP_OK;
+}
+
+// --- pending Wi-Fi credentials (confirm-or-revert, design D6) ---------------
+//
+// These write NVS directly rather than going through config_save(): staging happens
+// while the node is running on credentials that work, and committing happens on the
+// next boot before the rest of the system is up. Neither wants to drag the whole
+// configuration through validation, and neither should be able to fail because some
+// unrelated field is momentarily invalid.
+
+bool config_wifi_pending(void) { return g.wifi_ssid_pending[0] != '\0'; }
+
+static bool put_pending(const char *ssid, const char *pass) {
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return false;
+    nvs_set_str(h, "wifi_ssid_p", ssid);
+    nvs_set_str(h, "wifi_pass_p", pass);
+    esp_err_t err = nvs_commit(h);
+    nvs_close(h);
+    return err == ESP_OK;
+}
+
+bool config_wifi_stage(const char *ssid, const char *pass) {
+    strncpy(g.wifi_ssid_pending, ssid, sizeof g.wifi_ssid_pending - 1);
+    g.wifi_ssid_pending[sizeof g.wifi_ssid_pending - 1] = '\0';
+    strncpy(g.wifi_pass_pending, pass, sizeof g.wifi_pass_pending - 1);
+    g.wifi_pass_pending[sizeof g.wifi_pass_pending - 1] = '\0';
+    return put_pending(g.wifi_ssid_pending, g.wifi_pass_pending);
+}
+
+bool config_wifi_commit(void) {
+    if (!config_wifi_pending()) return false;
+    strncpy(g.wifi_ssid, g.wifi_ssid_pending, sizeof g.wifi_ssid - 1);
+    g.wifi_ssid[sizeof g.wifi_ssid - 1] = '\0';
+    strncpy(g.wifi_pass, g.wifi_pass_pending, sizeof g.wifi_pass - 1);
+    g.wifi_pass[sizeof g.wifi_pass - 1] = '\0';
+    g.wifi_ssid_pending[0] = '\0';
+    g.wifi_pass_pending[0] = '\0';
+
+    nvs_handle_t h;
+    if (nvs_open(NS, NVS_READWRITE, &h) != ESP_OK) return false;
+    nvs_set_str(h, "wifi_ssid", g.wifi_ssid);
+    nvs_set_str(h, "wifi_pass", g.wifi_pass);
+    nvs_set_str(h, "wifi_ssid_p", "");
+    nvs_set_str(h, "wifi_pass_p", "");
+    esp_err_t err = nvs_commit(h);
+    nvs_close(h);
+    ESP_LOGI(TAG, "committed pending wifi credentials for \"%s\"", g.wifi_ssid);
+    return err == ESP_OK;
+}
+
+bool config_wifi_discard(void) {
+    g.wifi_ssid_pending[0] = '\0';
+    g.wifi_pass_pending[0] = '\0';
+    return put_pending("", "");
 }

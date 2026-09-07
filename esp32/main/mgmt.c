@@ -165,9 +165,23 @@ static esp_err_t h_post_config(httpd_req_t *req) {
     if (!cJSON_IsObject(cfg)) cfg = root;
 
     const char *reason = NULL;
-    bool ok = cfgapi_apply(cfg, CFGAPI_ORIGIN_NETWORK, &reason);
+    bool staged = false;
+    bool ok = cfgapi_apply(cfg, CFGAPI_ORIGIN_NETWORK, &staged, &reason);
     cJSON_Delete(root);
-    return ok ? reply_ok(req) : reply_err(req, "400 Bad Request", reason);
+    if (!ok) return reply_err(req, "400 Bad Request", reason);
+    if (staged) {
+        // Say so explicitly. A caller that changed the Wi-Fi and got a bare "ok"
+        // would reasonably assume the node had moved networks, and be baffled when
+        // it did not — or, worse, stop watching at the moment it should be watching.
+        cJSON *o = cJSON_CreateObject();
+        cJSON_AddTrueToObject(o, "ok");
+        cJSON_AddTrueToObject(o, "wifi_pending");
+        cJSON_AddStringToObject(o, "note",
+                                "wifi change staged; it is applied at the next reboot "
+                                "and reverted automatically if it does not connect");
+        return reply_json(req, "200 OK", o);
+    }
+    return reply_ok(req);
 }
 
 static esp_err_t h_reboot(httpd_req_t *req) {

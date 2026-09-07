@@ -42,7 +42,7 @@ static void do_set(cJSON *cmd) {
     // and hashed on the node. Nothing else about the verb differs from HTTP — the
     // field list, validation and persistence are all shared (design D5).
     const char *reason = NULL;
-    if (!cfgapi_apply(cJSON_GetObjectItem(cmd, "cfg"), CFGAPI_ORIGIN_LOCAL, &reason)) {
+    if (!cfgapi_apply(cJSON_GetObjectItem(cmd, "cfg"), CFGAPI_ORIGIN_LOCAL, NULL, &reason)) {
         reply_err(reason ? reason : "invalid");
         return;
     }

@@ -58,17 +58,12 @@ static void on_wifi(void *arg, esp_event_base_t base, int32_t id, void *data) {
     }
 }
 
-bool netif_wifi_start(const char *ssid, const char *pass) {
-    s_eg = xEventGroupCreate();
-    if (esp_netif_init() != ESP_OK) return false;
-    if (esp_event_loop_create_default() != ESP_OK) return false;
-    esp_netif_create_default_wifi_sta();
-
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    if (esp_wifi_init(&cfg) != ESP_OK) return false;
-    esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL, NULL);
-    esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL, NULL);
-
+// Build and install the station config for one SSID/passphrase. Shared by the
+// initial bring-up and by netif_wifi_switch(), so the scan and roaming settings
+// cannot drift between "the credentials we booted with" and "the credentials we
+// fell back to" — a difference that would only ever show up as one of the two
+// behaving mysteriously worse.
+static void apply_sta_config(const char *ssid, const char *pass) {
     wifi_config_t wc;
     memset(&wc, 0, sizeof wc);
     strncpy((char *)wc.sta.ssid, ssid, sizeof wc.sta.ssid - 1);
@@ -82,8 +77,22 @@ bool netif_wifi_start(const char *ssid, const char *pass) {
     wc.sta.sort_method = WIFI_CONNECT_AP_BY_SIGNAL;
     wc.sta.rm_enabled = 1;    // 802.11k/v roaming assistance where the AP offers it;
     wc.sta.btm_enabled = 1;   // some of our APs don't, hence the scan change above.
-    esp_wifi_set_mode(WIFI_MODE_STA);
     esp_wifi_set_config(WIFI_IF_STA, &wc);
+}
+
+bool netif_wifi_start(const char *ssid, const char *pass) {
+    s_eg = xEventGroupCreate();
+    if (esp_netif_init() != ESP_OK) return false;
+    if (esp_event_loop_create_default() != ESP_OK) return false;
+    esp_netif_create_default_wifi_sta();
+
+    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
+    if (esp_wifi_init(&cfg) != ESP_OK) return false;
+    esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID, on_wifi, NULL, NULL);
+    esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP, on_wifi, NULL, NULL);
+
+    esp_wifi_set_mode(WIFI_MODE_STA);
+    apply_sta_config(ssid, pass);
     if (esp_wifi_start() != ESP_OK) return false;
     esp_wifi_set_ps(WIFI_PS_NONE);   // low latency for the audio stream
     s_min_rssi = config_get()->min_rssi;
@@ -91,6 +100,19 @@ bool netif_wifi_start(const char *ssid, const char *pass) {
         ESP_LOGI(TAG, "roaming trigger armed at %d dBm", (int)s_min_rssi);
     ESP_LOGI(TAG, "connecting to \"%s\"", ssid);
     return true;
+}
+
+// Re-point the station at different credentials without tearing the stack down.
+// Used by the confirm-or-revert path: a pending Wi-Fi change that failed has to fall
+// back to the credentials that were working, and re-running netif_wifi_start() would
+// re-init a Wi-Fi stack that is already up.
+bool netif_wifi_switch(const char *ssid, const char *pass) {
+    if (!s_eg) return false;
+    xEventGroupClearBits(s_eg, BIT_GOT_IP);
+    esp_wifi_disconnect();          // the auto-reconnect handler picks up the new
+    apply_sta_config(ssid, pass);   // config; no need to call connect() ourselves
+    ESP_LOGI(TAG, "switching to \"%s\"", ssid);
+    return esp_wifi_connect() == ESP_OK;
 }
 
 bool netif_wait_ip(int timeout_ms) {

@@ -62,13 +62,35 @@ cJSON *cfgapi_snapshot(void) {
     return c;
 }
 
-bool cfgapi_apply(const cJSON *c, cfgapi_origin_t origin, const char **reason) {
+bool cfgapi_apply(const cJSON *c, cfgapi_origin_t origin, bool *wifi_staged,
+                  const char **reason) {
+    if (wifi_staged) *wifi_staged = false;
     if (!cJSON_IsObject(c)) { *reason = "missing cfg"; return false; }
     ens_config_t *g = config_get();
 
     set_str(c, "name", g->name, sizeof g->name);
-    set_str(c, "wifi_ssid", g->wifi_ssid, sizeof g->wifi_ssid);
-    set_str(c, "wifi_pass", g->wifi_pass, sizeof g->wifi_pass);
+
+    // Wi-Fi credentials are the one setting that can destroy the channel the change
+    // arrived on. Over USB that is harmless — you are holding the cable and see it
+    // fail — so they are applied directly. Over the network they are STAGED: the
+    // node keeps running on the credentials that work, tries the new ones at the
+    // next boot, and reverts if they do not get it onto the network (design D6).
+    char ssid[sizeof g->wifi_ssid], pass[sizeof g->wifi_pass];
+    bool want_ssid = false, want_pass = false;
+    if (origin == CFGAPI_ORIGIN_LOCAL) {
+        set_str(c, "wifi_ssid", g->wifi_ssid, sizeof g->wifi_ssid);
+        set_str(c, "wifi_pass", g->wifi_pass, sizeof g->wifi_pass);
+    } else {
+        // Start from the live pair so changing only the passphrase keeps the SSID,
+        // and vice versa — a staged pair is applied wholesale, so a half-filled one
+        // would be a different network than the caller asked for.
+        strncpy(ssid, g->wifi_ssid, sizeof ssid - 1); ssid[sizeof ssid - 1] = '\0';
+        strncpy(pass, g->wifi_pass, sizeof pass - 1); pass[sizeof pass - 1] = '\0';
+        cJSON *v = cJSON_GetObjectItem((cJSON *)c, "wifi_ssid");
+        if (cJSON_IsString(v)) { want_ssid = true; set_str(c, "wifi_ssid", ssid, sizeof ssid); }
+        v = cJSON_GetObjectItem((cJSON *)c, "wifi_pass");
+        if (cJSON_IsString(v)) { want_pass = true; set_str(c, "wifi_pass", pass, sizeof pass); }
+    }
     set_u8(c, "i2s_bclk", &g->i2s_bclk);
     set_u8(c, "i2s_lrck", &g->i2s_lrck);
     set_u8(c, "i2s_dout", &g->i2s_dout);
@@ -111,5 +133,13 @@ bool cfgapi_apply(const cJSON *c, cfgapi_origin_t origin, const char **reason) {
 
     if (!config_validate(g, reason)) return false;
     if (!config_save()) { *reason = "nvs write failed"; return false; }
+
+    // Staged last, and only once everything else has persisted: a staged pair that
+    // outlived a failed save would be tried at the next boot for a change the caller
+    // was told had failed.
+    if (want_ssid || want_pass) {
+        if (!config_wifi_stage(ssid, pass)) { *reason = "nvs write failed"; return false; }
+        if (wifi_staged) *wifi_staged = true;
+    }
     return true;
 }

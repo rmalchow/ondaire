@@ -11,6 +11,16 @@ typedef struct {
     char     wifi_ssid[33];
     char     wifi_pass[64];
 
+    // PENDING Wi-Fi credentials, staged by a change that arrived over the network
+    // (design D6). Never applied in place of the live pair until the node has proved
+    // it can reach the network with them, because "change the Wi-Fi settings" is the
+    // one management operation that can destroy the channel it arrived on: get the
+    // SSID slightly wrong over USB and you notice while holding the cable; get it
+    // wrong over HTTP and the speaker vanishes, and the recovery is the trip this
+    // whole API exists to delete. Empty ssid == nothing pending.
+    char     wifi_ssid_pending[33];
+    char     wifi_pass_pending[64];
+
     char     name[33];         // friendly label (logs / mDNS instance)
 
     // I2S pins to the DAC. mclk = -1 means MCLK-less (PCM5102A).
@@ -74,3 +84,19 @@ bool config_save(void);
 
 // Hex-encode node_id into out (>=33 bytes) -> 32 hex chars + NUL.
 void config_node_id_hex(char out[33]);
+
+// --- pending Wi-Fi credentials (confirm-or-revert, design D6) ---------------
+
+// True when a network-originated Wi-Fi change is staged and untried.
+bool config_wifi_pending(void);
+
+// Stage new credentials without touching the live pair. Persists immediately: the
+// point is to survive the reboot that applies them.
+bool config_wifi_stage(const char *ssid, const char *pass);
+
+// Promote the staged pair to live and clear the staging slots. Called only once the
+// node has proved it can reach the network with them.
+bool config_wifi_commit(void);
+
+// Discard the staged pair, leaving the live one untouched.
+bool config_wifi_discard(void);

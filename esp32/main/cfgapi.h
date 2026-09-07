@@ -37,4 +37,8 @@ cJSON *cfgapi_snapshot(void);
 // *reason names why — but note the in-RAM config may already carry the rejected
 // values, exactly as the console has always behaved: the next successful write
 // rewrites them, and a reboot reloads NVS.
-bool cfgapi_apply(const cJSON *cfg, cfgapi_origin_t origin, const char **reason);
+// `wifi_staged`, when non-NULL, reports whether the write STAGED a Wi-Fi change
+// rather than applying it — the caller needs to tell its client that the change
+// takes effect on the next reboot, and may be reverted if it does not work.
+bool cfgapi_apply(const cJSON *cfg, cfgapi_origin_t origin, bool *wifi_staged,
+                  const char **reason);

@@ -12,7 +12,7 @@
 - [x] 2.3 Add `Board` to `discovery.Peer` and parse the `board` TXT key in `internal/discovery/parse.go`; confirm `AppVersion` now populates for ESP32 nodes, which previously left it empty (the `ota` key is parsed in 6.4, alongside the eligibility gate it feeds — it must not exist before 5.9 makes it true)
 - [x] 2.4 Surface version and board through `cluster.NodeRecord` → `contracts.NodeInfo` → `GET /api/cluster`, and add discovery tests for a node advertising both keys and one advertising neither (must stay fully usable, identity reported unknown)
 - [x] 2.5 Show the running firmware version and the board profile on the node row in `web/src/components/NodeRow.svelte`
-- [ ] 2.6 Flash the bench board and verify the master reports its version and board; verify a node built for a different profile reports a different `board`
+- [x] 2.6 Flash the bench board and verify the master reports its version and board; verify a node built for a different profile reports a different `board` — done on an esp32s3-amped-plus: mDNS carries `ver=v0.40.1-1-g12f4de63 board=esp32s3-amped-plus` and the masters (v0.41.0) report both, while the two older speakers on the same LAN report neither and stay usable
 
 ## 3. Master-side firmware catalog, cache and upload
 

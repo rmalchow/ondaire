@@ -71,6 +71,13 @@ ota_phase_t ota_phase(void);
 uint8_t ota_progress(void);
 ota_fail_t ota_last_failure(void);
 
+// True when the running image is newly installed and has not yet proved itself.
+// A node in this state that CANNOT reach the network must reboot rather than settle
+// into the captive portal: the bootloader reverts to the previous firmware on the
+// next reset, so without a reset the rollback never happens and a bad image is
+// permanent — the exact outcome the rollback exists to prevent.
+bool ota_on_probation(void);
+
 // Called once the node is demonstrably back on the network (IP + mDNS registered).
 // Until this runs, a freshly installed image is on probation and any reset boots the
 // previous firmware instead. Harmless to call when no update is pending.

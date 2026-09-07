@@ -147,6 +147,19 @@ void app_main(void) {
         }
     }
 
+    // A freshly installed image that cannot get onto the network must REBOOT, not
+    // fall into the portal. The bootloader reverts to the previous firmware on the
+    // next reset of an unverified image — so a node that settles into the portal
+    // instead would never reset, never revert, and the bad image would be permanent.
+    // That is precisely the failure the rollback exists to catch, and without this
+    // the whole mechanism is inert.
+    if (!up && ota_on_probation()) {
+        ESP_LOGE(TAG, "new firmware could not reach the network — rebooting to roll "
+                      "back to the previous version");
+        vTaskDelay(pdMS_TO_TICKS(200));
+        esp_restart();
+    }
+
     // No management password → the setup portal, even though the network is right
     // here and working. The case this exists for is an upgrade from firmware that
     // predates over-the-air updates: such a node has Wi-Fi credentials and no

@@ -231,6 +231,13 @@ void ota_playback_stopped(void) {
     // exists so the player does not need to know whether an update is pending.
 }
 
+bool ota_on_probation(void) {
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    esp_ota_img_states_t st;
+    if (!run || esp_ota_get_state_partition(run, &st) != ESP_OK) return false;
+    return st == ESP_OTA_IMG_PENDING_VERIFY;
+}
+
 void ota_mark_healthy(void) {
     const esp_partition_t *run = esp_ota_get_running_partition();
     esp_ota_img_states_t st;

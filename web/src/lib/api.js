@@ -265,7 +265,10 @@ export function resume(masterId) {
 // Plays an internal "calib:" signal to the master's group so the user can null
 // the inter-speaker flam via each node's output delay. Replaces current playback;
 // calibrateStop is just /stop. mode: "click" (default) | "noise".
-export function calibrateStart(masterId, { mode = "click", clickHz = 2, level = 0.5 } = {}) {
+export function calibrateStart(
+  masterId,
+  { mode = "click", clickHz = 2, level = 0.5 } = {},
+) {
   return toasted(
     req("POST", base(masterId) + "/calibrate/start", { mode, clickHz, level }),
   );
@@ -277,4 +280,54 @@ export function calibrateStop(masterId) {
 // --- group settings (master only for POST) ---
 export function setGroupSettings(masterId, settings) {
   return toasted(req("POST", base(masterId) + "/group/settings", settings));
+}
+
+// --- firmware / over-the-air updates (D-OTA) ---
+
+// What can be installed on a board: cached images and catalog entries, merged,
+// newest first, each carrying its provenance so a locally-built image is never
+// mistaken for a published release.
+export async function getFirmware(board) {
+  const q = board ? "?board=" + encodeURIComponent(board) : "";
+  return req("GET", "/api/firmware" + q);
+}
+
+// Upload a custom image. Sent raw rather than as multipart: the body IS the image,
+// and the version is read from the image's own embedded descriptor by the master —
+// an upload cannot claim to be a version it is not.
+export async function uploadFirmware(board, file) {
+  let resp;
+  try {
+    resp = await fetch(
+      "/api/firmware/upload?board=" + encodeURIComponent(board),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: file,
+      },
+    );
+  } catch (e) {
+    const err = new ApiError(0, e && e.message ? e.message : "network error");
+    pushToast(err.message, "error");
+    throw err;
+  }
+  const text = await resp.text();
+  let data = null;
+  try {
+    data = text ? JSON.parse(text) : null;
+  } catch {
+    data = null;
+  }
+  if (!resp.ok) {
+    const msg = (data && data.error) || resp.statusText || "upload failed";
+    pushToast(msg, "error");
+    throw new ApiError(resp.status, msg);
+  }
+  return data;
+}
+
+// Install firmware on ONE node. The credential is passed straight through for this
+// request and never stored — not by the master, and not by this module.
+export async function updateNodeFirmware({ nodeId, version, credential }) {
+  return req("POST", "/api/playback/update", { nodeId, version, credential });
 }

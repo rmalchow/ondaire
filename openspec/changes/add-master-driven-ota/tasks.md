@@ -74,9 +74,9 @@
 
 ## 8. Operator surface and docs
 
-- [ ] 8.1 Add the firmware row to `web/src/components/NodeRow.svelte`: running version, update-available affordance, progress while updating, and the distinct states for rejected-because-playing, pending-reboot, failed-with-reason, and rolled-back
-- [ ] 8.2 Plumb the new fields through `web/src/lib/stats.svelte.js` following the existing telemetry pattern
-- [ ] 8.3 Ensure "no image for this board" is visually distinct from "up to date"
-- [ ] 8.4 Add the custom-upload affordance, show image provenance (catalog release vs operator upload) wherever versions are offered, and let the operator pick an older version rather than only the newest
+- [x] 8.1 Add the firmware row to `web/src/components/NodeRow.svelte`: running version, update-available affordance, progress while updating, and the distinct states for rejected-because-playing, pending-reboot, failed-with-reason, and rolled-back
+- [x] 8.2 Plumb the new fields through `web/src/lib/stats.svelte.js` following the existing telemetry pattern — needed no change: the poller stores each status object whole (`m[s.nodeId] = s`), so the new fields arrive with it. The per-metric lists there are for the charted gauges and counters, which these are not
+- [x] 8.3 Ensure "no image for this board" is visually distinct from "up to date"
+- [x] 8.4 Add the custom-upload affordance, show image provenance (catalog release vs operator upload) wherever versions are offered, and let the operator pick an older version rather than only the newest
 - [ ] 8.5 Document the operator workflow in `docs/developer/esp32.md`, and how a tagged release lands in the published catalog in `RELEASING.md`
 - [ ] 8.6 Document the trust model where an operator will see it: the update order is authenticated, the catalog fetch is HTTPS-verified, the node's own fetch is plain HTTP protected by the digest, and images are **not signed** — so a compromised catalog origin is the residual supply-chain risk (design Risks)

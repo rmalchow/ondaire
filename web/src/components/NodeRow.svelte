@@ -15,6 +15,7 @@
   import VolumeSlider from "./VolumeSlider.svelte";
   import SpotifyEndpoints from "./SpotifyEndpoints.svelte";
   import Sparkline from "./Sparkline.svelte";
+  import FirmwareUpdateModal from "./FirmwareUpdateModal.svelte";
   import { playbackStats } from "../lib/stats.svelte.js";
 
   let { node, self, snapshot } = $props();
@@ -24,6 +25,14 @@
   // stale (no STATUS in >3s). The coherence-relevant numbers are offset & phase.
   let stat = $derived(playbackStats.byId[node.id]);
   let statStale = $derived(stat ? stat.ageMs > 3000 : false);
+
+  // Over-the-air updates. `ota` is a capability the NODE declares, never something
+  // inferred from its version — firmware exists that reports a version and would
+  // silently drop an update order, so a speaker is offered an update only when it
+  // has said it will honour one.
+  let canUpdate = $derived(!!node.ota && !!node.board && !!node.mgmtPort);
+  let updating = $derived(stat?.otaPhase > 0 && stat?.otaPhase < 4);
+  let showUpdate = $state(false);
 
   // Featured sync-health metrics as charted tiles: each shows the ROLLING AVERAGE
   // (the stable number) + a sparkline of its history, health-coloured ok/warn/danger.
@@ -254,6 +263,19 @@
           offline{#if node.stale}<span class="offline"> · stale</span>{/if}
         {/if}
       </span>
+      {#if canUpdate}
+        <button
+          type="button"
+          class="chip update"
+          class:busy={updating}
+          title={updating
+            ? "A firmware update is running on this speaker"
+            : "Install firmware over the network"}
+          onclick={() => (showUpdate = true)}
+        >
+          {updating ? `updating ${stat?.otaProgress ?? 0}%` : "update"}
+        </button>
+      {/if}
       {#if canForget}
         <button
           type="button"
@@ -406,6 +428,10 @@
     {/if}
   </section>
 </div>
+
+{#if showUpdate}
+  <FirmwareUpdateModal {node} {stat} onclose={() => (showUpdate = false)} />
+{/if}
 
 <style>
   .noderow {
@@ -634,6 +660,19 @@
 
   /* delete an offline node — destructive, so it reads red and only appears for
      dead nodes (see canForget). */
+  .chip.update {
+    cursor: pointer;
+    background: transparent;
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+    color: var(--accent);
+  }
+  .chip.update:hover {
+    background: color-mix(in srgb, var(--accent) 12%, transparent);
+  }
+  .chip.update.busy {
+    border-color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+  }
   .chip.forget {
     cursor: pointer;
     background: transparent;

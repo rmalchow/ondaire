@@ -293,7 +293,8 @@ firmware-index:
                          | sort_by(.version | vparts) | reverse))) }
       ' > index.json
     - echo "retained minors:" $(jq -r '[.boards[][].version] | map(split(".")[0:2]|join(".")) | unique | join(" ")' index.json)
-    - jq -r '.boards | to_entries[] | "  \(.key): \(.value | map(.version) | join(", "))"' index.json
+    - |
+      jq -r '.boards | to_entries[] | "  \(.key): \(.value | map(.version) | join(", "))"' index.json
     # Guard the property this job exists for: never publish a catalog that offers
     # a single version per board once more than one release has been made.
     - |

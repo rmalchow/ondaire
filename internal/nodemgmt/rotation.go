@@ -17,12 +17,12 @@ const (
 	kdfName    = "pbkdf2-sha256"
 	kdfIters   = 50000
 	saltLen    = 16
-	minCredLen = 12 // matches ONDAIRE_CRED_MIN_LEN
+	minCredLen = 8 // matches ONDAIRE_CRED_MIN_LEN
 )
 
 // ErrCredentialTooShort mirrors the node's own length rule, so an operator finds
 // out before a round trip rather than after one.
-var ErrCredentialTooShort = errors.New("nodemgmt: credential must be at least 12 characters")
+var ErrCredentialTooShort = errors.New("nodemgmt: credential must be at least 8 characters")
 
 // NewRotation hashes a new credential for SetCredential. The plaintext is used here
 // and discarded: what travels is a salt and a hash, so the new credential — which

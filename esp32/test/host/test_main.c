@@ -106,8 +106,8 @@ static void test_too_short_credential_is_rejected(void) {
     ens_config_t c;
     memset(&c, 0, sizeof c);
     const char *reason = NULL;
-    CHECK(!auth_set_plain(&c, "short", &reason), "an 5-character credential must be refused");
-    CHECK(reason && strstr(reason, "12 characters"), "reason should name the length rule, got %s",
+    CHECK(!auth_set_plain(&c, "short", &reason), "a 5-character credential must be refused");
+    CHECK(reason && strstr(reason, "8 characters"), "reason should name the length rule, got %s",
           reason ? reason : "(null)");
     CHECK(!auth_configured(&c), "a refused credential must leave the node unconfigured");
 }
@@ -116,8 +116,8 @@ static void test_minimum_length_is_the_boundary(void) {
     ens_config_t c;
     memset(&c, 0, sizeof c);
     const char *reason = NULL;
-    CHECK(!auth_set_plain(&c, "12345678901", &reason), "11 characters is below the minimum");
-    CHECK(auth_set_plain(&c, "123456789012", &reason), "12 characters is the minimum and must pass");
+    CHECK(!auth_set_plain(&c, "1234567", &reason), "7 characters is below the minimum");
+    CHECK(auth_set_plain(&c, "12345678", &reason), "8 characters is the minimum and must pass");
 }
 
 static void test_verify_accepts_the_right_credential(void) {

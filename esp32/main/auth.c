@@ -42,7 +42,7 @@ bool auth_verify(const ens_config_t *c, const char *presented, size_t len) {
 bool auth_set_plain(ens_config_t *c, const char *plain, const char **reason) {
     size_t len = plain ? strlen(plain) : 0;
     if (len < ONDAIRE_CRED_MIN_LEN) {
-        *reason = "management credential must be at least 12 characters";
+        *reason = "management password must be at least 8 characters";
         return false;
     }
     uint8_t salt[sizeof c->cred_salt];

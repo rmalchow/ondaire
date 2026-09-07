@@ -25,7 +25,14 @@
 // Minimum credential length. Length, not a complexity rule: a stolen NVS dump can
 // only be attacked by guessing, and "at least one digit and one capital" produces
 // Passw0rd! and protects nothing (design D4).
-#define ONDAIRE_CRED_MIN_LEN 12
+//
+// Eight, not twelve. Twelve is the right floor for a secret that guards something
+// reachable from the internet and attackable at machine speed; this one guards
+// firmware installation on a LAN, behind a per-attempt delay, with the stored form
+// salted and iterated so a flash dump buys no shortcut. Against that, a longer
+// minimum mostly buys the thing every speaker sharing one password — which is a
+// worse outcome than eight characters that differ per node.
+#define ONDAIRE_CRED_MIN_LEN 8
 
 // Iteration floor the node accepts, and what it uses when hashing a plaintext here.
 // A client offering fewer is refused: it would store a hash that is cheap to reverse,

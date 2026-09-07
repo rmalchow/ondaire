@@ -123,6 +123,13 @@ static const char PAGE_HEAD[] =
     "select{margin-bottom:.5em}"
     "input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 16%,transparent)}"
     ".pw{position:relative}.pw input{padding-right:2.7em}"
+    // The management-password panel: tinted, bordered in the accent, and set apart
+    // from the ordinary fields so it reads as a decision rather than a detail.
+    ".box{margin:1.15em 0 .2em;padding:.85em .9em .7em;border-radius:10px;"
+    "border:1px solid color-mix(in srgb,var(--accent) 42%,var(--line));"
+    "background:color-mix(in srgb,var(--accent) 7%,transparent)}"
+    ".box label{margin-top:0}"
+    ".hint{font-size:.82em;line-height:1.45;opacity:.72;margin-top:.55em}"
     ".eye{position:absolute;right:.25em;top:50%;transform:translateY(-50%);display:flex;padding:.45em;"
     "background:none;border:0;color:var(--muted);cursor:pointer}.eye:hover{color:var(--fg)}"
     ".eye svg{width:20px;height:20px}[hidden]{display:none}"
@@ -158,13 +165,25 @@ static const char PAGE_AFTER_SSID[] =
 // …the speaker name goes here…
 static const char PAGE_AFTER_NAME[] =
     "\">"
-    "<label>Management password <span style=\"opacity:.55\">(optional)</span></label>"
+    // The management password sits in its own panel rather than as a third field in
+    // a list. A node that has none boots STRAIGHT INTO THIS PAGE and will keep doing
+    // so, which makes a field people skim past exactly the wrong shape for it.
+    "<div class=box>"
+    "<label for=cw>Management password</label>"
     "<div class=pw><input id=cw name=cred type=password autocomplete=new-password"
-    " minlength=12 placeholder=\"at least 12 characters\"></div>"
-    "<div style=\"font-size:.82em;opacity:.62;margin:-.3em 0 .2em\">Only needed to"
-    " update this speaker&rsquo;s firmware over the network. Leave blank and it works"
-    " normally &mdash; it just takes new firmware over USB. Unique per speaker; only"
-    " recoverable over USB.</div>";
+    " minlength=8 placeholder=\"at least 8 characters\">"
+    "<button type=button class=eye id=eye2 aria-label=\"show password\">"
+    "<svg id=eon2 viewBox=\"0 0 24 24\" fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round>"
+    "<path d=\"M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z\"/><circle cx=12 cy=12 r=3/></svg>"
+    "<svg id=eoff2 hidden viewBox=\"0 0 24 24\" fill=none stroke=currentColor stroke-width=2 stroke-linecap=round stroke-linejoin=round>"
+    "<path d=\"M17.9 17.9A10 10 0 0 1 12 20C5 20 1 12 1 12a18.5 18.5 0 0 1 5.1-5.9M9.9 4.2A9 9 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.2 3.2\"/>"
+    "<line x1=1 y1=1 x2=23 y2=23/></svg>"
+    "</button></div>"
+    "<div class=hint>Lets you update this speaker&rsquo;s firmware over the network,"
+    " so you never have to unmount it. Leave blank and the speaker keeps working"
+    " &mdash; but new firmware will need a USB cable, and it will return to this page"
+    " on every restart. Pick one per speaker; only resettable over USB.</div>"
+    "</div>";
 static const char PAGE_TAIL[] =
     "<button class=save>Save &amp; reboot</button>"
     "</form></div>"
@@ -178,9 +197,11 @@ static const char PAGE_TAIL[] =
     "opt('__other','Other / hidden\\u2026');"
     "sel.onchange=function(){if(sel.value==='__other'){ip.value='';ip.focus()}else if(sel.value){ip.value=sel.value}}"
     "}).catch(function(){sel.innerHTML='';opt('','scan failed \\u2014 type below')});"
-    "var e=document.getElementById('eye'),p=document.getElementById('pw'),"
-    "on=document.getElementById('eon'),off=document.getElementById('eoff');"
-    "e.onclick=function(){var s=p.type==='password';p.type=s?'text':'password';on.hidden=s;off.hidden=!s};"
+    "function eye(b,f,on,off){var e=document.getElementById(b),p=document.getElementById(f),"
+    "a=document.getElementById(on),z=document.getElementById(off);"
+    "if(!e)return;e.onclick=function(){var s=p.type==='password';p.type=s?'text':'password';"
+    "a.hidden=s;z.hidden=!s}}"
+    "eye('eye','pw','eon','eoff');eye('eye2','cw','eon2','eoff2');"
     "</script>";
 
 // Shown after /save; the board reboots ~0.6 s later, so the browser keeps rendering

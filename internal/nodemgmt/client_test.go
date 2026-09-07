@@ -252,7 +252,7 @@ func TestNewRotationHashesLocally(t *testing.T) {
 }
 
 func TestNewRotationEnforcesTheLengthRule(t *testing.T) {
-	if _, err := NewRotation("tooshort"); !errors.Is(err, ErrCredentialTooShort) {
+	if _, err := NewRotation("short"); !errors.Is(err, ErrCredentialTooShort) {
 		t.Fatalf("got %v, want ErrCredentialTooShort", err)
 	}
 }

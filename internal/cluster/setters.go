@@ -537,6 +537,8 @@ func (c *Cluster) UpsertPlaybackNode(p discovery.Peer) {
 		Caps:         contracts.Capabilities{Playback: true, Codecs: append([]string(nil), p.Caps.Codecs...)},
 		AppVersion:   p.AppVersion, // build version from mDNS advert (UI / version-skew check)
 		Board:        p.Board,      // board profile from mDNS advert (UI / which image this node takes)
+		MgmtPort:     p.MgmtPort,   // where to send a firmware update
+		OTA:          p.OTA,        // whether it will honour one at all
 	}
 	// D59: on FIRST discovery (cur == nil, e.g. after a master restart) seed Following
 	// from the persisted assignment so the node re-joins its group instead of going
@@ -675,6 +677,7 @@ func playbackIdentityChanged(a, b *NodeRecord) bool {
 	return a.ControlPort != b.ControlPort ||
 		a.AppVersion != b.AppVersion || // an upgraded node re-advertises a new ver= → propagate
 		a.Board != b.Board || // board= appears (or corrects) on a firmware update → propagate
+		a.MgmtPort != b.MgmtPort || a.OTA != b.OTA || // update capability appears with new firmware
 		!equalStrings(a.Addrs, b.Addrs) ||
 		!equalStrings(a.Caps.Codecs, b.Caps.Codecs)
 }

@@ -106,6 +106,18 @@ type Peer struct {
 	// nodes, which have no board profile, and for ESP32 firmware predating the key.
 	Board string
 
+	// MgmtPort is the node's management HTTP port (TXT "mgmt="), where firmware is
+	// installed and configuration read. Zero when the node runs no management
+	// server — firmware predating it.
+	MgmtPort int
+
+	// OTA reports that this firmware honours an update order (TXT "ota=1"). It is a
+	// capability the node DECLARES, never something inferred from its version:
+	// `ver` and `board` shipped before the update path existed, so firmware exists
+	// that names a version and would silently drop an order, leaving a speaker
+	// apparently updating forever. Only the exact value "1" counts.
+	OTA bool
+
 	// Master fields (zero when !Master).
 	GossipPort int // from TXT "gossip="
 	HTTPPort   int // from TXT "http="

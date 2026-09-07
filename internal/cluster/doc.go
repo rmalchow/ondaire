@@ -63,6 +63,8 @@ type NodeRecord struct {
 	Observed      map[id.ID]obsEntry       `json:"observed"`             // peerID -> {ip,lastSeen}
 	AppVersion    string                   `json:"appVersion,omitempty"` // build version: self-reported, or a playback node's mDNS "ver="
 	Board         string                   `json:"board,omitempty"`      // ESP32 board profile from a playback node's mDNS "board="; empty for Go nodes
+	MgmtPort      int                      `json:"mgmtPort,omitempty"`   // node's management HTTP port (mDNS "mgmt="); 0 = none
+	OTA           bool                     `json:"ota,omitempty"`        // node DECLARES it honours update orders (mDNS "ota=1")
 	Version       uint64                   `json:"version"`
 	UpdatedAt     int64                    `json:"updatedAt"` // unix seconds, LWW timestamp
 

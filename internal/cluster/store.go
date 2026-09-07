@@ -132,6 +132,8 @@ func nodeView(nid id.ID, r *NodeRecord, alive map[id.ID]bool, seen map[id.ID]int
 		UpdatedAt:        r.UpdatedAt,
 		AppVersion:       r.AppVersion,
 		Board:            r.Board,
+		MgmtPort:         r.MgmtPort,
+		OTA:              r.OTA,
 		Version:          r.Version,
 	}
 }

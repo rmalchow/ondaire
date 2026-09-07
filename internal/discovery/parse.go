@@ -77,6 +77,13 @@ func parseEntry(e *mdnsEntry, self id.ID) (Peer, bool) {
 
 	p.AppVersion = txt["ver"] // build version (every role); "" for legacy adverts
 	p.Board = txt["board"]    // ESP32 board profile; "" for Go nodes and legacy adverts
+	if mgmt, ok := parsePort(txt["mgmt"]); ok {
+		p.MgmtPort = mgmt
+	}
+	// Exactly "1", never "anything truthy": treating an unknown value as capable
+	// would make a future ota=2 node look updatable to a master that cannot speak
+	// to it, and declining is the safe reading of a value we do not understand.
+	p.OTA = txt["ota"] == "1"
 
 	addr, ok := chooseAddr(e.AddrIPv4, e.AddrIPv6)
 	if !ok {

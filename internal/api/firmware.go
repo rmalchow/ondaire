@@ -94,3 +94,38 @@ func describeNodeError(err error) (int, updateResp) {
 		return http.StatusBadGateway, updateResp{State: "failed", Note: err.Error()}
 	}
 }
+
+// handleFirmwareList reports what could be installed: what is cached, what the
+// catalog offers, and — when the catalog could not be read — why, without hiding the
+// cached images that are still perfectly installable.
+func (s *Server) handleFirmwareList(c echo.Context) error {
+	if s.cfg.Firmware == nil {
+		return c.JSON(http.StatusNotFound, errorBody("no firmware store on this master"))
+	}
+	board := c.QueryParam("board")
+	resp := firmwareListResp{Cached: s.cfg.Firmware.Cached()}
+	if board != "" {
+		resp.Available = s.cfg.Firmware.AvailableFor(board)
+	}
+	if err := s.cfg.Firmware.LastError(); err != nil {
+		resp.CatalogErr = err.Error()
+	}
+	return c.JSON(http.StatusOK, resp)
+}
+
+// handleFirmwareUpload takes an operator-supplied image for one board. The version
+// is read from the image itself, so an upload cannot claim to be a version it is not.
+func (s *Server) handleFirmwareUpload(c echo.Context) error {
+	if s.cfg.Firmware == nil {
+		return c.JSON(http.StatusNotFound, errorBody("no firmware store on this master"))
+	}
+	board := c.QueryParam("board")
+	if board == "" {
+		return c.JSON(http.StatusBadRequest, errorBody("board is required"))
+	}
+	im, err := s.cfg.Firmware.Upload(board, c.Request().Body)
+	if err != nil {
+		return c.JSON(http.StatusBadRequest, errorBody(err.Error()))
+	}
+	return c.JSON(http.StatusOK, im)
+}

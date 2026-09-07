@@ -49,6 +49,12 @@ const (
 
 	EnvMediaIndex         = "ONDAIRE_MEDIA_INDEX"          // "0"/"false": disable the searchable SQLite index (§6)
 	EnvMediaIndexInterval = "ONDAIRE_MEDIA_INDEX_INTERVAL" // rescan cadence, e.g. "5m"
+
+	// EnvFirmwareCatalog overrides where the master reads the firmware catalog.
+	// A DEFAULT, never a hard-coded origin: a site outage, a fork, an air-gapped
+	// install, or simply not wanting speakers' firmware to come from a server you
+	// do not control must all be a config change rather than a dead fleet.
+	EnvFirmwareCatalog = "ONDAIRE_FIRMWARE_CATALOG"
 )
 
 // Config is the fully-resolved startup configuration. All fields are final:
@@ -82,6 +88,11 @@ type Config struct {
 	// MediaIndexInterval is the background rescan cadence.
 	MediaIndex         bool
 	MediaIndexInterval time.Duration
+
+	// FirmwareCatalog is the URL of the published firmware index. Empty means the
+	// project default (firmware.DefaultCatalogURL). Cached images live in
+	// DataDir/firmware.
+	FirmwareCatalog string
 
 	// Roles enabled on this node (D49). Default: both. Runtime config, not
 	// replicated; the advertised role goes into mDNS TXT (D50/D51).
@@ -185,6 +196,7 @@ func Load(opts Options) (*Config, error) {
 	}
 
 	// Directories: flag > env > default; then made absolute.
+	cfg.FirmwareCatalog = getenv(EnvFirmwareCatalog)
 	dataDir := resolveString(*fData, getenv(EnvDataDir), DefaultDataDir)
 	if cfg.DataDir, err = filepath.Abs(dataDir); err != nil {
 		return nil, fmt.Errorf("config: resolve data dir: %w", err)

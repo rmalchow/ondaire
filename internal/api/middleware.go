@@ -55,6 +55,13 @@ func bodyLimitMiddleware(limit int64) echo.MiddlewareFunc {
 	return func(next echo.HandlerFunc) echo.HandlerFunc {
 		return func(c echo.Context) error {
 			req := c.Request()
+			// The firmware upload is the one route whose whole purpose is a large
+			// body, and it enforces its own bound (firmware.maxImageBytes) against
+			// the only shape it accepts. Exempting it here beats raising the global
+			// cap to fit it, which would raise it for every other route too.
+			if c.Path() == firmwareUploadPath {
+				return next(c)
+			}
 			if req.ContentLength > limit {
 				return c.JSON(http.StatusRequestEntityTooLarge, ErrorResp{Error: "too_large"})
 			}

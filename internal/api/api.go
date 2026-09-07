@@ -50,11 +50,17 @@ type Config struct {
 	// disables the update route. It holds no credentials: one is supplied per
 	// request and discarded with it.
 	NodeMgmt *nodemgmt.Client
-	Ports    PortsResp    // actually-bound ports (§2), surfaced by /api/status
-	Listener net.Listener // HTTP listener from netx.BindTCP (K owns binding)
-	DistFS   fs.FS        // SPA build FS = web.DistFS (D15)
-	Version  string       // build version, advertised by the MCP server; "" ok
-	Log      *slog.Logger
+	// FirmwareBaseURL is how a NODE should address this master to fetch an image,
+	// e.g. "http://192.168.1.10:8080". Wired by main from the actually-bound HTTP
+	// port and this host's LAN address: a node cannot resolve "localhost" on our
+	// behalf, and the master is the only party that knows which of its addresses
+	// the speakers can reach.
+	FirmwareBaseURL string
+	Ports           PortsResp    // actually-bound ports (§2), surfaced by /api/status
+	Listener        net.Listener // HTTP listener from netx.BindTCP (K owns binding)
+	DistFS          fs.FS        // SPA build FS = web.DistFS (D15)
+	Version         string       // build version, advertised by the MCP server; "" ok
+	Log             *slog.Logger
 }
 
 // maxBodyBytes caps every request body (§9, body size guard). Sized for a
@@ -102,6 +108,11 @@ func New(cfg Config) *Server {
 	e.Use(requestLogMiddleware(log)) // DEBUG access log (non-mutating chatter)
 	e.Use(bodyLimitMiddleware(maxBodyBytes))
 
+	// Firmware image download, for NODES rather than browsers. Registered on the
+	// root router and BEFORE the SPA catch-all below, or the catch-all swallows it
+	// and a speaker fetching firmware gets index.html.
+	e.GET("/firmware/:board/:version", s.handleFirmwareImage)
+
 	g := e.Group("/api")
 	g.GET("/status", s.handleStatus)
 	g.PATCH("/node", s.handlePatchNode)
@@ -112,6 +123,9 @@ func New(cfg Config) *Server {
 	g.POST("/follow", s.handleFollow)
 	g.POST("/unfollow", s.handleUnfollow)
 	g.POST("/node/forget", s.handleForgetNode)
+	g.GET("/firmware", s.handleFirmwareList)
+	g.POST(firmwareUploadRoute, s.handleFirmwareUpload)
+	g.POST("/playback/update", s.handlePlaybackUpdate)
 	g.POST("/playback/assign", s.handleAssignPlayback)
 	g.POST("/playback/patch", s.handlePatchPlayback)
 	g.POST("/group/name", s.handleGroupName)

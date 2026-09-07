@@ -136,11 +136,14 @@ func (c *Client) do(ctx context.Context, t Target, method, path, cred string, bo
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return nil, ErrUnauthorized
-	case resp.StatusCode == http.StatusConflict:
-		// The node's way of saying it has no credential to check against.
+	case resp.StatusCode == http.StatusPreconditionFailed:
+		// The node's way of saying it has no credential to check against — distinct
+		// from a refusal, which is a 409 carrying a reason worth showing.
 		return nil, ErrNoCredentialOnNode
 	case resp.StatusCode >= 400:
-		return nil, fmt.Errorf("nodemgmt: %s: %s", resp.Status, nodeError(payload))
+		// The payload comes back WITH the error: a refusal body names which refusal,
+		// and the caller may want it (Update unwraps exactly this case).
+		return payload, fmt.Errorf("nodemgmt: %s: %s", resp.Status, nodeError(payload))
 	}
 	return payload, nil
 }
@@ -231,4 +234,52 @@ type Rotation struct {
 func (c *Client) SetCredential(ctx context.Context, t Target, cred string, next Rotation) error {
 	_, err := c.doAuthed(ctx, t, http.MethodPost, "/api/credential", cred, next)
 	return err
+}
+
+// UpdateOrder is a firmware installation order: where the image is, what it must
+// hash to, how long it is, and which board it was built for. The node checks the
+// board before it opens the URL and the digest before it moves its boot pointer, so
+// every field here is load-bearing rather than advisory.
+type UpdateOrder struct {
+	URL    string `json:"url"`
+	SHA256 string `json:"sha256"`
+	Size   int64  `json:"size"`
+	Board  string `json:"board"`
+}
+
+// UpdateResult is the node's immediate answer. The transfer runs behind it, watched
+// through STATUS telemetry rather than by holding the request open — an update takes
+// tens of seconds and a caller should not be blocked for them.
+type UpdateResult struct {
+	OK    bool   `json:"ok"`
+	State string `json:"state"` // accepted | already-running | in-progress | refused
+	Err   string `json:"err,omitempty"`
+	// Reason is the node's machine-readable refusal code (ota_fail_t): 1 wrong
+	// board, 2 bad digest, 3 http, 4 no space, 5 playing, 6 busy, 7 flash.
+	Reason int `json:"reason,omitempty"`
+}
+
+// Update orders a firmware installation. Authenticated: this is the one verb whose
+// consequence is arbitrary code execution on the device, which is the whole reason
+// the credential exists.
+//
+// A refusal comes back as a populated UpdateResult with a nil error — "this speaker
+// is playing" is the node answering correctly, not the request failing. Only a
+// transport or authentication problem is an error.
+func (c *Client) Update(ctx context.Context, t Target, cred string, order UpdateOrder) (UpdateResult, error) {
+	body, err := c.doAuthed(ctx, t, http.MethodPost, "/api/update", cred, order)
+	if err != nil {
+		// A refusal is a 409 with a body worth reading, which do() turned into a
+		// generic error; unwrap it back into a result.
+		var res UpdateResult
+		if body != nil && json.Unmarshal(body, &res) == nil && res.State != "" {
+			return res, nil
+		}
+		return UpdateResult{}, err
+	}
+	var res UpdateResult
+	if err := json.Unmarshal(body, &res); err != nil {
+		return UpdateResult{}, fmt.Errorf("nodemgmt: decoding update response: %w", err)
+	}
+	return res, nil
 }

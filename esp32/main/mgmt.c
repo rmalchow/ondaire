@@ -81,7 +81,10 @@ static bool authed(httpd_req_t *req) {
         // privileged verbs do not exist on this node. Say so plainly rather than
         // returning 401 — the operator's next step is a USB visit to set one, not
         // another guess at a password that was never configured.
-        reply_err(req, "409 Conflict",
+        // 412, not 409: 409 is what a REFUSAL uses (playing, wrong board, busy), and
+        // a caller has to tell "this speaker will not do that right now" apart from
+        // "this speaker has no password, go and set one".
+        reply_err(req, "412 Precondition Failed",
                   "no management credential on this node — set one over USB "
                   "or the captive portal first");
         return false;

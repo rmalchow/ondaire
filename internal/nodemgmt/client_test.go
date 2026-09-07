@@ -130,7 +130,9 @@ func TestConfigAndRebootNeedNoCredential(t *testing.T) {
 // visit, not another guess.
 func TestNodeWithoutCredentialIsDistinctFromWrongPassword(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusConflict)
+		// 412 is the node's "I have no credential to check against"; 409 is a
+		// refusal with a reason. They must not read as the same thing.
+		w.WriteHeader(http.StatusPreconditionFailed)
 		_, _ = w.Write([]byte(`{"ok":false,"err":"no management credential on this node"}`))
 	}))
 	t.Cleanup(srv.Close)
@@ -278,6 +280,56 @@ func TestRotationSendsNoPlaintext(t *testing.T) {
 	}
 	if bytes.Contains(body, []byte(next)) {
 		t.Fatalf("the new credential's plaintext was sent: %s", body)
+	}
+}
+
+// A refusal is the node answering correctly, not the request failing: "this speaker
+// is playing" must arrive as a result with a reason, not as an opaque error.
+func TestUpdateRefusalComesBackAsAResult(t *testing.T) {
+	_, target := fakeNode(t, func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"ok":false,"state":"refused","err":"node is playing","reason":5}`))
+	})
+
+	res, err := New().Update(context.Background(), target, testCred, UpdateOrder{
+		URL: "http://master/firmware/esp32s3-amped/v1.bin", SHA256: strings.Repeat("a", 64),
+		Size: 100, Board: "esp32s3-amped",
+	})
+	if err != nil {
+		t.Fatalf("a refusal must not be an error: %v", err)
+	}
+	if res.State != "refused" || res.Reason != 5 || res.Err != "node is playing" {
+		t.Fatalf("result = %+v", res)
+	}
+}
+
+func TestUpdateAcceptedIsReported(t *testing.T) {
+	_, target := fakeNode(t, func(w http.ResponseWriter, r *http.Request) {
+		var got UpdateOrder
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		if got.Board != "esp32s3-amped" || got.Size != 100 {
+			t.Errorf("order not sent faithfully: %+v", got)
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"state":"accepted"}`))
+	})
+	res, err := New().Update(context.Background(), target, testCred, UpdateOrder{
+		URL: "http://master/firmware/esp32s3-amped/v1.bin", SHA256: strings.Repeat("a", 64),
+		Size: 100, Board: "esp32s3-amped",
+	})
+	if err != nil || res.State != "accepted" {
+		t.Fatalf("res=%+v err=%v", res, err)
+	}
+}
+
+// An update must never be attempted without a credential.
+func TestUpdateRequiresACredential(t *testing.T) {
+	var hits int
+	_, target := fakeNode(t, func(w http.ResponseWriter, r *http.Request) { hits++ })
+	if _, err := New().Update(context.Background(), target, "", UpdateOrder{}); !errors.Is(err, ErrNoCredential) {
+		t.Fatalf("got %v, want ErrNoCredential", err)
+	}
+	if hits != 0 {
+		t.Fatal("an update was attempted without a credential")
 	}
 }
 

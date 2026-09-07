@@ -19,6 +19,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/netip"
 	"os"
 	"os/signal"
@@ -39,10 +40,12 @@ import (
 	"ondaire/internal/contracts"
 	"ondaire/internal/discovery"
 	"ondaire/internal/dl"
+	"ondaire/internal/firmware"
 	"ondaire/internal/group"
 	"ondaire/internal/id"
 	"ondaire/internal/mediaindex"
 	"ondaire/internal/netx"
+	"ondaire/internal/nodemgmt"
 	"ondaire/internal/playback"
 	"ondaire/internal/sink"
 	"ondaire/internal/sink/device"
@@ -831,6 +834,28 @@ func runCombined(ctx context.Context, opt options, cfg *config.Config, base *slo
 		}
 	}
 
+	// Firmware store + the node-management client (OTA). The store caches images
+	// under the data dir and reads the published catalog; the client holds no
+	// credentials — one is supplied per update request and discarded with it.
+	fwStore, err := firmware.NewStore(filepath.Join(cfg.DataDir, "firmware"), cfg.FirmwareCatalog, log)
+	if err != nil {
+		// Not fatal: a master that cannot cache firmware is still a working master,
+		// and losing music because a directory is unwritable would be absurd.
+		log.Warn("firmware store unavailable; over-the-air updates disabled", "err", err)
+		fwStore = nil
+	} else {
+		// Read the catalog in the background: it is an internet fetch, and nothing
+		// on the audio path should wait for it. A failure is logged and retried on
+		// the next update request, with cached images installable meanwhile.
+		go func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			if err := fwStore.Refresh(ctx); err != nil {
+				log.Warn("firmware catalog not read at startup", "err", err)
+			}
+		}()
+	}
+
 	apiCfg := api.Config{
 		Cluster: cl,
 		Group:   &groupAdapter{e: engine, cl: cl},
@@ -871,6 +896,9 @@ func runCombined(ctx context.Context, opt options, cfg *config.Config, base *slo
 			}
 			return out
 		},
+		Firmware:        fwStore,
+		NodeMgmt:        nodemgmt.New(),
+		FirmwareBaseURL: firmwareBaseURL(httpPort),
 		Ports: api.PortsResp{
 			HTTP:   httpPort,
 			Stream: streamPort,
@@ -1677,4 +1705,33 @@ func (s *shutdownStack) unwind(ctx context.Context, log *slog.Logger) error {
 		}
 	}
 	return first
+}
+
+// firmwareBaseURL is the address a NODE should fetch firmware from: this host's LAN
+// address and the actually-bound HTTP port.
+//
+// It cannot be derived from the request that triggers an update — that comes from
+// the operator's browser, which may reach the master by a name or an address no
+// speaker can resolve. The master is the party that knows which of its own addresses
+// are on the same network as the speakers, so it says so. IPv4 is preferred because
+// the nodes' own adverts are IPv4.
+func firmwareBaseURL(httpPort int) string {
+	var v6 string
+	for _, cidr := range netx.InterfaceCIDRs() {
+		host, _, ok := strings.Cut(cidr, "/")
+		if !ok {
+			continue
+		}
+		ip := net.ParseIP(host)
+		if ip == nil {
+			continue
+		}
+		if ip.To4() != nil {
+			return "http://" + net.JoinHostPort(host, strconv.Itoa(httpPort))
+		}
+		if v6 == "" {
+			v6 = "http://" + net.JoinHostPort(host, strconv.Itoa(httpPort))
+		}
+	}
+	return v6
 }

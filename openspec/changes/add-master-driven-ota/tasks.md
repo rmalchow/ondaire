@@ -16,30 +16,30 @@
 
 ## 3. Master-side firmware catalog, cache and upload
 
-- [ ] 3.1 Create `internal/firmware/` with a catalog client that fetches and parses the published JSON index over HTTPS with certificate validation, keyed by board profile
-- [ ] 3.2 Make the catalog URL a configurable master setting defaulting to the `ondaire.net` catalog — never a hard-coded origin (design D1: a site outage, a fork, or an air-gapped install must be a config change, not a dead fleet)
-- [ ] 3.3 Implement the image cache: download on demand, verify SHA-256 against the catalog entry before retaining, and serve subsequent requests from the cache so one download serves a whole fleet of same-board speakers
-- [ ] 3.4 Handle catalog failure without losing capability: an unreachable or malformed catalog leaves cached images installable and retains the previous view rather than discarding it
-- [ ] 3.5 Read the authoritative version from each image's embedded `esp_app_desc_t`, not from the filename or the catalog entry, and surface a disagreement rather than propagating it
-- [ ] 3.6 Implement operator upload of a custom image, recording provenance so an uploaded image is never reported as a catalog release
-- [ ] 3.7 **Exempt the upload route from the global body limit.** `internal/api/api.go:88` applies `bodyLimitMiddleware(1 << 20)` ("§9 no large uploads") to everything, and a firmware image is ~1 MB — right on the boundary, so upload will fail, increasingly often as images grow
-- [ ] 3.8 Unit-test the store against a real CI artifact (`fw/ondaire-app-<board>.bin`), a truncated file, a garbage file, a malformed catalog, and a catalog entry whose digest does not match the file it points at
-- [ ] 3.9 Add the `GET /firmware/<board>/<version>.bin` route to `internal/api/api.go`, registered before the SPA catch-all (`e.GET("/*", s.handleSPA)`) so it is not swallowed by it; 404 on unknown board or version
-- [ ] 3.10 Add `GET /api/firmware` listing what is cached, what the catalog offers, and what was uploaded — with provenance
-- [ ] 3.11 Add `POST /api/firmware/upload`
+- [x] 3.1 Create `internal/firmware/` with a catalog client that fetches and parses the published JSON index over HTTPS with certificate validation, keyed by board profile
+- [x] 3.2 Make the catalog URL a configurable master setting defaulting to the `ondaire.net` catalog — never a hard-coded origin (design D1: a site outage, a fork, or an air-gapped install must be a config change, not a dead fleet)
+- [x] 3.3 Implement the image cache: download on demand, verify SHA-256 against the catalog entry before retaining, and serve subsequent requests from the cache so one download serves a whole fleet of same-board speakers
+- [x] 3.4 Handle catalog failure without losing capability: an unreachable or malformed catalog leaves cached images installable and retains the previous view rather than discarding it
+- [x] 3.5 Read the authoritative version from each image's embedded `esp_app_desc_t`, not from the filename or the catalog entry, and surface a disagreement rather than propagating it
+- [x] 3.6 Implement operator upload of a custom image, recording provenance so an uploaded image is never reported as a catalog release
+- [x] 3.7 **Exempt the upload route from the global body limit.** `internal/api/api.go:88` applies `bodyLimitMiddleware(1 << 20)` ("§9 no large uploads") to everything, and a firmware image is ~1 MB — right on the boundary, so upload will fail, increasingly often as images grow
+- [x] 3.8 Unit-test the store against a real CI artifact (`fw/ondaire-app-<board>.bin`), a truncated file, a garbage file, a malformed catalog, and a catalog entry whose digest does not match the file it points at
+- [x] 3.9 Add the `GET /firmware/<board>/<version>.bin` route to `internal/api/api.go`, registered before the SPA catch-all (`e.GET("/*", s.handleSPA)`) so it is not swallowed by it; 404 on unknown board or version
+- [x] 3.10 Add `GET /api/firmware` listing what is cached, what the catalog offers, and what was uploaded — with provenance
+- [x] 3.11 Add `POST /api/firmware/upload`
 - [ ] 3.12 Publish the catalog JSON from `site/`, generated at release time, with image URLs pointing at the **GitLab release assets** (`firmware-release` already publishes them with `expire_in: never`) rather than at files staged into the site image — the site image is rebuilt per release and carries only that release's firmware, so a site-hosted catalog could never list more than one version (design D1a)
 - [ ] 3.13 Implement the retention policy in the index generator: at minimum the last few minor releases plus every patch of the current minor, per board
 - [ ] 3.14 Add a test asserting the generated index lists more than one version per board — retention lives in a generation step and would otherwise erode silently back to "newest only" (design Risks)
-- [ ] 3.15 Support installing an older available version, not only the newest, so a bad release is recoverable without a USB visit to every speaker
+- [x] 3.15 Support installing an older available version, not only the newest, so a bad release is recoverable without a USB visit to every speaker
 - [ ] 3.16 Never evict a cached image whose version any known node is currently running — it is the downgrade target (design open question 6)
 - [ ] 3.17 Document the retention policy and the release flow in `RELEASING.md`
-- [ ] 3.18 Verify by `curl`ing the node-facing route and checking the received bytes' SHA-256 against what `GET /api/firmware` reported
+- [x] 3.18 Verify by `curl`ing the node-facing route and checking the received bytes' SHA-256 against what `GET /api/firmware` reported — verified: uploaded an image, read its digest from `GET /api/firmware`, fetched it back from the node-facing route and compared — MATCH, with the digest also returned as a response header
 
 ## 4. Wire protocol: STATUS v3 only
 
-- [ ] 4.1 Extend `StatusPayload` with the update phase byte and progress byte at offset 108 (`StatusLenV3 = 110`) in `internal/stream/control.go`, keeping the minimum-length decode rule so an older 103- or 108-byte payload still decodes
-- [ ] 4.2 Mirror it in `esp32/main/wire.h` / `wire.c`: `WIRE_STATUS_LEN` 108 → 110 plus the two new `wire_status_t` fields
-- [ ] 4.3 Add round-trip codec tests on both sides, including the cross-version cases from the spec: new master decoding an old node's shorter STATUS, and old master decoding the longer one
+- [x] 4.1 Extend `StatusPayload` with the update phase byte and progress byte at offset 108 (`StatusLenV3 = 110`) in `internal/stream/control.go`, keeping the minimum-length decode rule so an older 103- or 108-byte payload still decodes
+- [x] 4.2 Mirror it in `esp32/main/wire.h` / `wire.c`: `WIRE_STATUS_LEN` 108 → 110 plus the two new `wire_status_t` fields
+- [x] 4.3 Add round-trip codec tests on both sides, including the cross-version cases from the spec: new master decoding an old node's shorter STATUS, and old master decoding the longer one
 - [ ] 4.4 Update `docs/developer/player-protocol.md` §6 with the STATUS v3 layout. **No new control-plane packet type** — the update order rides the node's authenticated HTTP management API (design D2)
 
 ## 5. Firmware OTA path
@@ -57,11 +57,11 @@
 
 ## 6. Master-side dispatch
 
-- [ ] 6.1 Trigger updates through the authenticated management client from `add-node-management-api` task 6.2 — no changes to `internal/playback/remote.go` or `driver.go`, which stay purely soft-state
-- [ ] 6.2 Handle the node's immediate response: accepted, refused-because-playing, refused-because-wrong-board, unauthenticated, and unreachable, each distinguishable to the operator
-- [ ] 6.3 Decode the STATUS v3 update phase/progress into `PlaybackStat` (`internal/api/deps.go`) and expose them via `GET /api/playback/statuses`
-- [ ] 6.4 Gate eligibility on the declared capability: a node without `ota=1` is reported as not updatable (a third state beside up-to-date and out-of-date), the UI offers no update for it, and `POST /api/playback/update` rejects it before any order is built
-- [ ] 6.5 Add `POST /api/playback/update` taking exactly one node — there is no fleet update, by decision (design open question 2), so no sequencing machinery is needed
+- [x] 6.1 Trigger updates through the authenticated management client from `add-node-management-api` task 6.2 — no changes to `internal/playback/remote.go` or `driver.go`, which stay purely soft-state
+- [x] 6.2 Handle the node's immediate response: accepted, refused-because-playing, refused-because-wrong-board, unauthenticated, and unreachable, each distinguishable to the operator
+- [x] 6.3 Decode the STATUS v3 update phase/progress into `PlaybackStat` (`internal/api/deps.go`) and expose them via `GET /api/playback/statuses`
+- [x] 6.4 Gate eligibility on the declared capability: a node without `ota=1` is reported as not updatable (a third state beside up-to-date and out-of-date), the UI offers no update for it, and `POST /api/playback/update` rejects it before any order is built
+- [x] 6.5 Add `POST /api/playback/update` taking exactly one node — there is no fleet update, by decision (design open question 2), so no sequencing machinery is needed
 
 ## 7. Bench validation gate — before any installed speaker is targeted
 

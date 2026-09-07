@@ -202,6 +202,12 @@ static const char PAGE_TAIL[] =
     "if(!e)return;e.onclick=function(){var s=p.type==='password';p.type=s?'text':'password';"
     "a.hidden=s;z.hidden=!s}}"
     "eye('eye','pw','eon','eoff');eye('eye2','cw','eon2','eoff2');"
+    // Saving is genuinely slow — the node hashes the management password, writes
+    // NVS and reboots, and the response cannot come back until the hashing is done.
+    // Without this the button looks dead for seconds and invites a second click,
+    // which would post the form twice. Say what is happening instead.
+    "var f=document.forms[0],b=document.querySelector('.save');"
+    "f.addEventListener('submit',function(){b.disabled=true;b.textContent='Saving\u2026 (this takes a few seconds)'});"
     "</script>";
 
 // Shown after /save; the board reboots ~0.6 s later, so the browser keeps rendering

@@ -15,7 +15,7 @@ import (
 // afterwards.
 const (
 	kdfName    = "pbkdf2-sha256"
-	kdfIters   = 50000
+	kdfIters   = 20000 // matches ONDAIRE_KDF_ITERS; must stay >= ONDAIRE_KDF_MIN_ITERS
 	saltLen    = 16
 	minCredLen = 8 // matches ONDAIRE_CRED_MIN_LEN
 )

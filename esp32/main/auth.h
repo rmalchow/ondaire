@@ -37,8 +37,17 @@
 // Iteration floor the node accepts, and what it uses when hashing a plaintext here.
 // A client offering fewer is refused: it would store a hash that is cheap to reverse,
 // and nothing about the node would look wrong afterwards.
-#define ONDAIRE_KDF_MIN_ITERS 20000
-#define ONDAIRE_KDF_ITERS     50000
+//
+// 20k rather than 50k. The cost is paid on a 240 MHz Xtensa, in the foreground, on
+// every authenticated request and on every save from the setup portal — where it
+// showed up as a Save button that sat dead for seconds. Iteration count buys time
+// against someone brute-forcing a stolen flash dump, and 20k still multiplies that
+// work by twenty thousand; against it, a portal that feels broken is a real cost
+// paid by the person who owns the speaker, every time. The properties that matter
+// most here are unchanged: per-node salt, no password-equivalent stored, and a
+// per-attempt delay that makes online guessing hopeless regardless of the KDF.
+#define ONDAIRE_KDF_MIN_ITERS 10000
+#define ONDAIRE_KDF_ITERS     20000
 
 // True when this node has a management credential configured. A node without one
 // runs no management server at all (design D3), so this gates the whole surface.

@@ -76,6 +76,7 @@ func parseEntry(e *mdnsEntry, self id.ID) (Peer, bool) {
 	}
 
 	p.AppVersion = txt["ver"] // build version (every role); "" for legacy adverts
+	p.Board = txt["board"]    // ESP32 board profile; "" for Go nodes and legacy adverts
 
 	addr, ok := chooseAddr(e.AddrIPv4, e.AddrIPv6)
 	if !ok {

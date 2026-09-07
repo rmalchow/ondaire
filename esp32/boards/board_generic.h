@@ -3,6 +3,7 @@
 // and accepts crystal drift (skip/silence floor) until told otherwise.
 #pragma once
 #define BOARD_NAME      "ondaire"
+#define BOARD_PROFILE   "generic"
 
 #define DEF_I2S_BCLK    5
 #define DEF_I2S_LRCK    6

@@ -245,6 +245,39 @@ func TestParseEntryPlaybackOnly(t *testing.T) {
 	}
 }
 
+// An ESP32 node advertises its firmware identity: ver= (running app version) and
+// board= (build-system board profile, the id that names its firmware image).
+func TestParseEntryPlaybackFirmwareIdentity(t *testing.T) {
+	txt := []string{
+		"id=" + peerID.String(),
+		"role=playback", "control=9300", "codecs=opus,pcm",
+		"ver=v0.40.1", "board=esp32s3-amped-plus",
+	}
+	p, ok := parseEntry(entry(txt, []net.IP{net.ParseIP("192.168.1.17")}, nil), selfID)
+	if !ok {
+		t.Fatal("expected ok=true")
+	}
+	if p.AppVersion != "v0.40.1" || p.Board != "esp32s3-amped-plus" {
+		t.Fatalf("identity: ver=%q board=%q", p.AppVersion, p.Board)
+	}
+}
+
+// Firmware predating the identity keys stays fully usable — it is discovered and
+// playable, with the identity simply reported as unknown (empty), never as an error.
+func TestParseEntryPlaybackWithoutFirmwareIdentity(t *testing.T) {
+	txt := []string{"id=" + peerID.String(), "role=playback", "control=9300", "codecs=opus,pcm"}
+	p, ok := parseEntry(entry(txt, []net.IP{net.ParseIP("192.168.1.17")}, nil), selfID)
+	if !ok {
+		t.Fatal("legacy advert must still be discovered")
+	}
+	if !p.Playback || p.ControlPort != 9300 {
+		t.Fatalf("legacy node must stay usable: playback=%v control=%d", p.Playback, p.ControlPort)
+	}
+	if p.AppVersion != "" || p.Board != "" {
+		t.Fatalf("identity should be unknown, got ver=%q board=%q", p.AppVersion, p.Board)
+	}
+}
+
 func TestParseEntryPlaybackMissingControlDropped(t *testing.T) {
 	txt := []string{"id=" + peerID.String(), "role=playback", "codecs=opus"} // no control=
 	e := entry(txt, []net.IP{net.ParseIP("192.168.1.17")}, nil)

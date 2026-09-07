@@ -211,6 +211,7 @@ type NodeView struct {
 	Stale         bool               `json:"stale"` // not updated recently (UI hint)
 	UpdatedAt     int64              `json:"updatedAt"`
 	AppVersion    string             `json:"appVersion,omitempty"` // build version (mDNS "ver=" / self-reported); UI shows it + flags skew
+	Board         string             `json:"board,omitempty"`      // ESP32 board profile (mDNS "board="), e.g. "esp32s3-amped-plus"; empty for Go nodes
 	Version       uint64             `json:"version"`
 
 	SpotifyEndpoints []SpotifyEndpoint `json:"spotifyEndpoints,omitempty"` // extra Spotify Connect presets (D57); default endpoint is implicit

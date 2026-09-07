@@ -62,6 +62,7 @@ type NodeRecord struct {
 	Following     id.ID                    `json:"following"`            // id.Zero == solo
 	Observed      map[id.ID]obsEntry       `json:"observed"`             // peerID -> {ip,lastSeen}
 	AppVersion    string                   `json:"appVersion,omitempty"` // build version: self-reported, or a playback node's mDNS "ver="
+	Board         string                   `json:"board,omitempty"`      // ESP32 board profile from a playback node's mDNS "board="; empty for Go nodes
 	Version       uint64                   `json:"version"`
 	UpdatedAt     int64                    `json:"updatedAt"` // unix seconds, LWW timestamp
 

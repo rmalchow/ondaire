@@ -7,11 +7,11 @@
 
 ## 2. Firmware identity (independently shippable)
 
-- [ ] 2.1 Add a `BOARD_PROFILE` define to every `esp32/boards/board_*.h`, set to the build-system board id (`esp32s3-amped`, `esp32s3-hifi-plus`, …), distinct from the existing human-facing `BOARD_NAME`
-- [ ] 2.2 Advertise `ver` (from `esp_app_get_description()->version`) and `board` (from `BOARD_PROFILE`) as mDNS TXT keys in `esp32/main/mdns_adv.c`
-- [ ] 2.3 Add `Board` and `OTA` to `discovery.Peer` and parse the `board` and `ota` TXT keys in `internal/discovery/parse.go`; `ota` is true only for the exact value `1`, so absent/empty/anything-else reads as not updatable (design D9a); confirm `AppVersion` now populates for ESP32 nodes, which previously left it empty
-- [ ] 2.4 Surface version, board and update capability in the playback-node API DTO (`internal/api/dto.go`, `deps.go`) and add discovery tests covering a node advertising none of the keys (fully usable, identity unknown, not updatable) and one advertising `ver`+`board` but no `ota` (usable, identity known, still not updatable)
-- [ ] 2.5 Show the running firmware version on the node row in `web/src/components/NodeRow.svelte`
+- [x] 2.1 Add a `BOARD_PROFILE` define to every `esp32/boards/board_*.h`, set to the build-system board id (`esp32s3-amped`, `esp32s3-hifi-plus`, …), distinct from the existing human-facing `BOARD_NAME`
+- [x] 2.2 Advertise `ver` (from `esp_app_get_description()->version`) and `board` (from `BOARD_PROFILE`) as mDNS TXT keys in `esp32/main/mdns_adv.c`
+- [x] 2.3 Add `Board` to `discovery.Peer` and parse the `board` TXT key in `internal/discovery/parse.go`; confirm `AppVersion` now populates for ESP32 nodes, which previously left it empty (the `ota` key is parsed in 6.4, alongside the eligibility gate it feeds — it must not exist before 5.9 makes it true)
+- [x] 2.4 Surface version and board through `cluster.NodeRecord` → `contracts.NodeInfo` → `GET /api/cluster`, and add discovery tests for a node advertising both keys and one advertising neither (must stay fully usable, identity reported unknown)
+- [x] 2.5 Show the running firmware version and the board profile on the node row in `web/src/components/NodeRow.svelte`
 - [ ] 2.6 Flash the bench board and verify the master reports its version and board; verify a node built for a different profile reports a different `board`
 
 ## 3. Master-side firmware catalog, cache and upload

@@ -536,6 +536,7 @@ func (c *Cluster) UpsertPlaybackNode(p discovery.Peer) {
 		Name:         p.Name, // advertised name (the node's node.json) — first-discovery default
 		Caps:         contracts.Capabilities{Playback: true, Codecs: append([]string(nil), p.Caps.Codecs...)},
 		AppVersion:   p.AppVersion, // build version from mDNS advert (UI / version-skew check)
+		Board:        p.Board,      // board profile from mDNS advert (UI / which image this node takes)
 	}
 	// D59: on FIRST discovery (cur == nil, e.g. after a master restart) seed Following
 	// from the persisted assignment so the node re-joins its group instead of going
@@ -673,6 +674,7 @@ func (c *Cluster) PatchPlaybackNode(node id.ID, name *string, volume *float64, d
 func playbackIdentityChanged(a, b *NodeRecord) bool {
 	return a.ControlPort != b.ControlPort ||
 		a.AppVersion != b.AppVersion || // an upgraded node re-advertises a new ver= → propagate
+		a.Board != b.Board || // board= appears (or corrects) on a firmware update → propagate
 		!equalStrings(a.Addrs, b.Addrs) ||
 		!equalStrings(a.Caps.Codecs, b.Caps.Codecs)
 }

@@ -25,6 +25,7 @@
 // fits all three. Only the status LED moves (GPIO48 -> GPIO21).
 #pragma once
 #define BOARD_NAME      "ondaire-s3zero"
+#define BOARD_PROFILE   "esp32s3-zero"
 
 #define DEF_I2S_BCLK    5    // -> PCM5102A BCK
 #define DEF_I2S_LRCK    6    // -> PCM5102A LCK

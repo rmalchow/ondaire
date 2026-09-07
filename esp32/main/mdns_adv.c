@@ -4,6 +4,8 @@
 
 #include <stdio.h>
 #include <string.h>
+#include "board.h"
+#include "esp_app_desc.h"
 #include "esp_log.h"
 #include "mdns.h"
 #include "freertos/FreeRTOS.h"
@@ -58,11 +60,26 @@ bool mdns_adv_start(void) {
     // the TCP path carries them, so a PCM group works (opus stays preferred over
     // Wi-Fi/UDP since raw PCM fragments past the MTU). queue=0 in v1 (no clean APLL
     // actuation → accept drift, §9). hwvol=0 (software gain). input=0.
+    // Firmware identity. `ver` is the RUNNING application's version, straight from
+    // the image descriptor the bootloader loaded (esp_app_get_description()), never a
+    // constant maintained by hand — so it cannot disagree with what is actually
+    // executing, and it changes by itself when the app changes. The Go side has read
+    // this key for every role since long before ESP32 nodes set it
+    // (internal/discovery/parse.go → Peer.AppVersion); until now they simply left it
+    // empty and showed up in the UI with no version at all.
+    //
+    // `board` is the build-system board id (BOARD_PROFILE), which is what names a
+    // firmware image — deliberately NOT BOARD_NAME, which is a human label two boards
+    // can share.
+    const esp_app_desc_t *app = esp_app_get_description();
+
     mdns_txt_item_t txt[] = {
         { "id",      idhex },
         { "role",    "playback" },
         { "control", ctrl },
         { "name",    cfg->name },
+        { "ver",     app->version },
+        { "board",   BOARD_PROFILE },
         { "codecs",  "opus,pcm" },
         { "rate",    rate },
         { "hwvol",   "0" },
@@ -73,8 +90,8 @@ bool mdns_adv_start(void) {
     esp_err_t err = mdns_service_add(idhex, "_ondaire", "_tcp",
                                      cfg->control_port, txt, sizeof txt / sizeof txt[0]);
     if (err != ESP_OK) { ESP_LOGE(TAG, "service_add failed: %s", esp_err_to_name(err)); return false; }
-    ESP_LOGI(TAG, "advertising _ondaire._tcp host=%s.local control=%u id=%s name=%s",
-             host, (unsigned)cfg->control_port, idhex, cfg->name);
+    ESP_LOGI(TAG, "advertising _ondaire._tcp host=%s.local control=%u id=%s name=%s ver=%s board=%s",
+             host, (unsigned)cfg->control_port, idhex, cfg->name, app->version, BOARD_PROFILE);
 
     // Periodic re-announce so a master that (re)starts after us still finds us.
     s_control_port = cfg->control_port;

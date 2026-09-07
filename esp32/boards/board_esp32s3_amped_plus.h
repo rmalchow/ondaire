@@ -45,6 +45,7 @@
 // you solder an encoder on.
 #pragma once
 #define BOARD_NAME      "ondaire-amped-s3"
+#define BOARD_PROFILE   "esp32s3-amped-plus"
 
 #define DEF_I2S_BCLK    14   // -> PCM5122 BCK
 #define DEF_I2S_LRCK    15   // -> PCM5122 LRCK

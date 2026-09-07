@@ -3,7 +3,16 @@
 // provisioner overrides them in NVS (config.c), so one image fits many wirings.
 //
 // Each board header must define:
-//   BOARD_NAME        string, for logs / mDNS default name prefix
+//   BOARD_NAME        string, for logs / mDNS default name prefix. Human-facing and
+//                     NOT unique — the Amped and Amped-Plus both call themselves
+//                     "ondaire-amped-s3".
+//   BOARD_PROFILE     string, the BUILD-SYSTEM board id: what `./build.sh <id>` and
+//                     `-DBOARD=<id>` take, what sdkconfig.defaults.<id> is named, and
+//                     what CI's firmware matrix calls this board ("esp32s3-amped-plus").
+//                     Advertised as the mDNS `board=` key, so the master can tell which
+//                     firmware image belongs to this node — hence it must match the CI
+//                     board id exactly, and is one value per header even where two
+//                     boards share a BOARD_NAME.
 //   DEF_I2S_BCLK/LRCK/DOUT   I2S pins to the DAC (BCK / LCK / DIN)
 //   DEF_I2S_MCLK      master clock pin, or -1 if the DAC runs MCLK-less
 //   DEF_ENC_A/ENC_B/ENC_SW   rotary encoder CLK / DT / SW pins

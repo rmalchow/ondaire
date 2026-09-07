@@ -238,6 +238,13 @@
       {#if node.appVersion}
         <span class="chip plain ver" title="build version (from mDNS advert)">{node.appVersion}</span>
       {/if}
+      {#if node.board}
+        <span
+          class="chip plain board"
+          title="board profile (from mDNS advert) — the firmware image this node takes"
+          >{node.board}</span
+        >
+      {/if}
     </div>
     <span class="row small">
       <span class="muted">

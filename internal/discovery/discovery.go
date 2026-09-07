@@ -100,6 +100,12 @@ type Peer struct {
 	// firmware — the cheap answer to "is this Pi actually on the new wire format?".
 	AppVersion string
 
+	// Board is an ESP32 node's build-system board profile (TXT "board="), e.g.
+	// "esp32s3-amped-plus" — the id that names its firmware image, not the
+	// human-facing board label (two boards can share one of those). Empty for Go
+	// nodes, which have no board profile, and for ESP32 firmware predating the key.
+	Board string
+
 	// Master fields (zero when !Master).
 	GossipPort int // from TXT "gossip="
 	HTTPPort   int // from TXT "http="

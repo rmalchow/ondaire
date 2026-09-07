@@ -17,6 +17,7 @@
 // over USB if you solder an encoder on.
 #pragma once
 #define BOARD_NAME      "ondaire-loud-plus-s3"
+#define BOARD_PROFILE   "esp32s3-loud-plus"
 
 #define DEF_I2S_BCLK    14   // -> MA12070P BCK
 #define DEF_I2S_LRCK    15   // -> MA12070P LRCK/WS

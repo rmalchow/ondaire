@@ -24,6 +24,7 @@
 // exposed and conflict-free on the Super Mini too, so one wiring fits both.
 #pragma once
 #define BOARD_NAME      "ondaire-s3mini"
+#define BOARD_PROFILE   "esp32s3-supermini"
 
 #define DEF_I2S_BCLK    5    // -> PCM5102A BCK
 #define DEF_I2S_LRCK    6    // -> PCM5102A LCK

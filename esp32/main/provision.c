@@ -227,16 +227,27 @@ static const char SAVED_PAGE[] =
     "<div class=bars><i></i><i></i><i></i><i></i><i></i></div>"
     "<h3>Saved</h3><p>connecting to your network\xe2\x80\xa6 the speaker is rebooting.</p>";
 
+// Send one chunk, skipping empty strings.
+//
+// A zero-length chunk is how HTTP chunked encoding says "that is the whole body", so
+// sending one for an empty interpolated value truncates the page mid-attribute and
+// the browser never receives the rest — including the script that fills the network
+// list. That is not a hypothetical: an unprovisioned board has no SSID to prefill,
+// which is precisely the board that needs this page most.
+static void chunk(httpd_req_t *req, const char *s) {
+    if (s && *s) httpd_resp_send_chunk(req, s, HTTPD_RESP_USE_STRLEN);
+}
+
 static esp_err_t h_root(httpd_req_t *req) {
     ens_config_t *g = config_get();
     httpd_resp_set_type(req, "text/html");
-    httpd_resp_send_chunk(req, PAGE_HEAD, HTTPD_RESP_USE_STRLEN);
-    httpd_resp_send_chunk(req, g->wifi_ssid, HTTPD_RESP_USE_STRLEN);   // prefill current network
-    httpd_resp_send_chunk(req, PAGE_AFTER_SSID, HTTPD_RESP_USE_STRLEN);
-    httpd_resp_send_chunk(req, g->name, HTTPD_RESP_USE_STRLEN);        // prefill current name
-    httpd_resp_send_chunk(req, PAGE_AFTER_NAME, HTTPD_RESP_USE_STRLEN);
-    httpd_resp_send_chunk(req, PAGE_TAIL, HTTPD_RESP_USE_STRLEN);
-    httpd_resp_send_chunk(req, NULL, 0);
+    chunk(req, PAGE_HEAD);
+    chunk(req, g->wifi_ssid);        // prefill current network (empty on a fresh board)
+    chunk(req, PAGE_AFTER_SSID);
+    chunk(req, g->name);             // prefill current name
+    chunk(req, PAGE_AFTER_NAME);
+    chunk(req, PAGE_TAIL);
+    httpd_resp_send_chunk(req, NULL, 0);   // the real end of the body
     return ESP_OK;
 }
 
@@ -326,7 +337,7 @@ static esp_err_t h_save(httpd_req_t *req) {
         httpd_resp_send_chunk(req, "<!doctype html><meta name=viewport content=\"width=device-width,initial-scale=1\">"
                                    "<body style=\"background:#11151a;color:#e6edf3;font-family:system-ui,sans-serif;"
                                    "text-align:center;padding:3em 1em\">", HTTPD_RESP_USE_STRLEN);
-        httpd_resp_send_chunk(req, cred_err, HTTPD_RESP_USE_STRLEN);
+        chunk(req, cred_err);
         httpd_resp_send_chunk(req, "<br><br><a style=\"color:#35e3b3\" href=/>back</a>", HTTPD_RESP_USE_STRLEN);
         httpd_resp_send_chunk(req, NULL, 0);
         return ESP_OK;

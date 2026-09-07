@@ -1,6 +1,7 @@
 #include "netif.h"
 #include "config.h"
 
+#include <stdio.h>
 #include <string.h>
 #include "esp_log.h"
 #include "esp_event.h"
@@ -84,7 +85,24 @@ bool netif_wifi_start(const char *ssid, const char *pass) {
     s_eg = xEventGroupCreate();
     if (esp_netif_init() != ESP_OK) return false;
     if (esp_event_loop_create_default() != ESP_OK) return false;
-    esp_netif_create_default_wifi_sta();
+    esp_netif_t *sta = esp_netif_create_default_wifi_sta();
+
+    // DHCP hostname. Without this every node sends ESP-IDF's default, so a router's
+    // lease table lists a houseful of speakers as nine identical "espressif" entries
+    // and the only way to tell which is which is by MAC. It is set to the SAME
+    // ondaire-<hex4> the mDNS advert uses, so the device has one name wherever you
+    // meet it — and it is derived from the node id, so it is stable across reflashes
+    // and unique per board. Must be set BEFORE the DHCP client starts, i.e. before
+    // we connect.
+    if (sta) {
+        char idhex[33];
+        config_node_id_hex(idhex);
+        char host[32];
+        snprintf(host, sizeof host, "ondaire-%c%c%c%c", idhex[0], idhex[1], idhex[2], idhex[3]);
+        esp_err_t e = esp_netif_set_hostname(sta, host);
+        if (e != ESP_OK) ESP_LOGW(TAG, "could not set the DHCP hostname: %s", esp_err_to_name(e));
+        else ESP_LOGI(TAG, "dhcp hostname \"%s\"", host);
+    }
 
     wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
     if (esp_wifi_init(&cfg) != ESP_OK) return false;

@@ -47,6 +47,11 @@ type Config struct {
 	Log           *slog.Logger
 }
 
+// maxBodyBytes caps every request body (§9, body size guard). Sized for a
+// firmware image upload: the 1 MiB cap this replaced sat right on the size of
+// an ESP32 app image, so uploads would have failed intermittently as images grow.
+const maxBodyBytes = 8 << 20 // 8 MiB
+
 // Server is the Echo HTTP server: REST + WebSocket + proxy + SPA.
 type Server struct {
 	e   *echo.Echo
@@ -84,8 +89,8 @@ func New(cfg Config) *Server {
 	e.Pre(s.proxyMiddleware)
 
 	e.Use(recoverMiddleware(log))
-	e.Use(requestLogMiddleware(log))    // DEBUG access log (non-mutating chatter)
-	e.Use(bodyLimitMiddleware(8 << 20)) // 8 MiB (§9; sized for a firmware image upload)
+	e.Use(requestLogMiddleware(log)) // DEBUG access log (non-mutating chatter)
+	e.Use(bodyLimitMiddleware(maxBodyBytes))
 
 	g := e.Group("/api")
 	g.GET("/status", s.handleStatus)

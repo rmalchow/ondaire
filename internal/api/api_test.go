@@ -178,7 +178,7 @@ func TestBodyLimitRejectsOversize(t *testing.T) {
 	cfg, _, _ := baseConfig(id.New())
 	_, ts := testServer(t, cfg)
 
-	big := strings.Repeat("a", 2<<20) // 2 MiB
+	big := strings.Repeat("a", maxBodyBytes+1) // one byte over the cap
 	req, _ := http.NewRequest(http.MethodPatch, ts.URL+"/api/node", strings.NewReader(big))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)

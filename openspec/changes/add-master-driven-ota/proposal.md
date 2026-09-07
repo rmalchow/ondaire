@@ -57,17 +57,28 @@ the web UI. Concretely:
 
 ### The node learns to say what it is running
 
-- ESP32 nodes gain two mDNS TXT keys on their `_ondaire._tcp` advert
+- ESP32 nodes gain three mDNS TXT keys on their `_ondaire._tcp` advert
   (`esp32/main/mdns_adv.c`): `ver` — the running firmware version, read from
-  ESP-IDF's application descriptor — and `board` — the board profile
-  (`esp32s3-amped`, `esp32s3-hifi`, …). `ver` is not a new key: Go nodes already
+  ESP-IDF's application descriptor — `board` — the board profile
+  (`esp32s3-amped`, `esp32s3-hifi`, …) — and `ota=1`, a positive statement that this
+  firmware implements the update order. `ver` is not a new key: Go nodes already
   advertise it and `internal/discovery/parse.go:78` already parses it into
   `Peer.AppVersion`; the ESP32 firmware simply never set it, so every ESP32 node
-  currently shows up with an empty version. `board` is new, and gains a `Peer.Board`
-  field.
+  currently shows up with an empty version. `board` and `ota` are new, and gain
+  `Peer.Board` and `Peer.OTA` fields.
 - Without these, the master cannot answer "which of my nine speakers are out of
   date, and which image does each one need?" — so this is the precondition for
   everything else.
+- **A node must say it can be updated; the master never guesses.** The version alone
+  does not answer the question. `ver` and `board` ship independently of the update
+  path (§2 below is deliberately separable), so firmware will exist that names a
+  version and cannot take an update — and a node's control-plane dispatch silently
+  ignores commands it does not understand, so an order sent to one would vanish and
+  leave a speaker apparently updating forever. A node advertising no `ota=1` is
+  therefore reported as **not updatable** — a third state, distinct from *up to date*
+  and *out of date* — and the master offers it no update and refuses a request naming
+  it. Every speaker already installed is in exactly that state today, and that is not
+  a fault: it plays music perfectly well, it just still needs the USB cable.
 
 ### Firmware comes from a published catalog, or from the operator
 

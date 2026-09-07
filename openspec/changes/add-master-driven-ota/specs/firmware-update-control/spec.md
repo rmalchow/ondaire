@@ -22,6 +22,26 @@ its board profile, and whether the store holds a newer image for that board.
 - **WHEN** a node reports neither a version nor a board profile
 - **THEN** it is reported as not updatable rather than as out of date
 
+### Requirement: Only nodes that declare the capability are offered or sent an update
+
+A node SHALL be eligible for an update only if it positively advertises all three of a
+firmware version, a board profile, and over-the-air update capability. For a node that
+does not, the master SHALL neither offer an update in its operator interface nor accept
+an update request, and SHALL report the node as not updatable rather than as failed.
+
+#### Scenario: Capability absent
+
+- **WHEN** a node does not advertise update capability
+- **THEN** the master offers no update for it, whatever version it reports
+- **AND** an update request naming that node is rejected without any order being sent
+
+#### Scenario: Newer image for a node that cannot take it
+
+- **WHEN** the store holds a newer image for the board of a node that does not declare
+  update capability
+- **THEN** the node is reported as not updatable, and is distinguishable from a node
+  that is out of date
+
 ### Requirement: The operator triggers updates explicitly
 
 An update SHALL occur only in response to an explicit operator request. The master

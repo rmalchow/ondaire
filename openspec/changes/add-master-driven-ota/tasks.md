@@ -9,8 +9,8 @@
 
 - [ ] 2.1 Add a `BOARD_PROFILE` define to every `esp32/boards/board_*.h`, set to the build-system board id (`esp32s3-amped`, `esp32s3-hifi-plus`, …), distinct from the existing human-facing `BOARD_NAME`
 - [ ] 2.2 Advertise `ver` (from `esp_app_get_description()->version`) and `board` (from `BOARD_PROFILE`) as mDNS TXT keys in `esp32/main/mdns_adv.c`
-- [ ] 2.3 Add `Board` to `discovery.Peer` and parse the `board` TXT key in `internal/discovery/parse.go`; confirm `AppVersion` now populates for ESP32 nodes, which previously left it empty
-- [ ] 2.4 Surface version and board in the playback-node API DTO (`internal/api/dto.go`, `deps.go`) and add a discovery test covering a node advertising neither key (must stay fully usable, identity reported unknown)
+- [ ] 2.3 Add `Board` and `OTA` to `discovery.Peer` and parse the `board` and `ota` TXT keys in `internal/discovery/parse.go`; `ota` is true only for the exact value `1`, so absent/empty/anything-else reads as not updatable (design D9a); confirm `AppVersion` now populates for ESP32 nodes, which previously left it empty
+- [ ] 2.4 Surface version, board and update capability in the playback-node API DTO (`internal/api/dto.go`, `deps.go`) and add discovery tests covering a node advertising none of the keys (fully usable, identity unknown, not updatable) and one advertising `ver`+`board` but no `ota` (usable, identity known, still not updatable)
 - [ ] 2.5 Show the running firmware version on the node row in `web/src/components/NodeRow.svelte`
 - [ ] 2.6 Flash the bench board and verify the master reports its version and board; verify a node built for a different profile reports a different `board`
 
@@ -52,14 +52,16 @@
 - [ ] 5.6 Verify SHA-256 and byte count, and let ESP-IDF's own descriptor check reject a wrong chip target, before calling `esp_ota_set_boot_partition`; on any failure leave the boot partition untouched
 - [ ] 5.7 Implement the deferred reboot: reboot immediately if idle, otherwise hold in pending-reboot until playback stops or a bounded wait elapses
 - [ ] 5.8 Expose the state machine's entry point to the management server's `POST /api/update` handler (`add-node-management-api` task 5.1), and add the phase/progress fields to `esp32/main/status.c`'s `status_build()`
-- [ ] 5.9 Implement the rollback gate in `esp32/main/app_main.c`: call `esp_ota_mark_app_valid_cancel_rollback()` only after `services_task` has an IP *and* `mdns_adv_start()` succeeded — not at `app_main` entry (design D7: a bad `netif.c` change must be recoverable, which is the exact class of change that motivated this feature)
+- [ ] 5.9 Advertise `ota=1` in `esp32/main/mdns_adv.c` — added in THIS section, not with `ver`/`board` in §2, because the key is a promise that the node will honour an update order and must not be true before 5.3-5.8 land (design D9a)
+- [ ] 5.10 Implement the rollback gate in `esp32/main/app_main.c`: call `esp_ota_mark_app_valid_cancel_rollback()` only after `services_task` has an IP *and* `mdns_adv_start()` succeeded — not at `app_main` entry (design D7: a bad `netif.c` change must be recoverable, which is the exact class of change that motivated this feature)
 
 ## 6. Master-side dispatch
 
 - [ ] 6.1 Trigger updates through the authenticated management client from `add-node-management-api` task 6.2 — no changes to `internal/playback/remote.go` or `driver.go`, which stay purely soft-state
 - [ ] 6.2 Handle the node's immediate response: accepted, refused-because-playing, refused-because-wrong-board, unauthenticated, and unreachable, each distinguishable to the operator
 - [ ] 6.3 Decode the STATUS v3 update phase/progress into `PlaybackStat` (`internal/api/deps.go`) and expose them via `GET /api/playback/statuses`
-- [ ] 6.4 Add `POST /api/playback/update` taking exactly one node — there is no fleet update, by decision (design open question 2), so no sequencing machinery is needed
+- [ ] 6.4 Gate eligibility on the declared capability: a node without `ota=1` is reported as not updatable (a third state beside up-to-date and out-of-date), the UI offers no update for it, and `POST /api/playback/update` rejects it before any order is built
+- [ ] 6.5 Add `POST /api/playback/update` taking exactly one node — there is no fleet update, by decision (design open question 2), so no sequencing machinery is needed
 
 ## 7. Bench validation gate — before any installed speaker is targeted
 

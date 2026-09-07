@@ -436,9 +436,9 @@ enum is honest about that and leaves room for the failure reasons
 operator genuinely needs — "update failed" without a reason means a trip to the
 speaker with a USB cable to read the console, which is the thing we are eliminating.
 
-### D9 — `ver` and `board` ride mDNS TXT, not a new packet
+### D9 — `ver`, `board` and `ota` ride mDNS TXT, not a new packet
 
-**Decision.** Add `ver` and `board` TXT keys to the ESP32 advert.
+**Decision.** Add `ver`, `board` and `ota` TXT keys to the ESP32 advert.
 
 **Why.** `ver` is not even new — `internal/discovery/parse.go:78` already reads it
 into `Peer.AppVersion` for every role, with the comment "so the master/UI can spot a
@@ -452,6 +452,46 @@ addition alongside it.
 master has `ATTACH`ed. An idle, unassigned node sends nothing — and an unassigned
 node is exactly the one most likely to be forgotten on old firmware. The mDNS advert
 is present for every node whether assigned or not.
+
+### D9a — capability is declared, never inferred from the version
+
+**Decision.** A node advertises `ota=1` only when its firmware actually implements the
+update order, and the master treats a missing, empty, or any-other-value `ota` key as
+*not updatable*. Eligibility requires all three of `ver`, `board` and `ota=1`.
+
+**Why not infer it from `ver`.** The obvious shortcut — "it names a version, so it is
+new enough" — fails in the direction that hurts. Consider the fleet as it will actually
+look: a node flashed today advertises none of the three keys, so omission alone would
+be a sufficient guard *right now*. But `ver` and `board` are shippable on their own
+(tasks §2 is deliberately marked independently shippable), so there will be firmware in
+the field carrying `ver=v0.41.0 board=esp32s3-amped` and no update path. Against a
+version-inferred guard the master would report that speaker as out of date, offer the
+button, send the order — and the node, whose control-plane dispatch ignores opcodes it
+does not know (the same property that makes the soft-state plane forward-compatible),
+would drop it in silence. The operator gets a node stuck reporting "updating" that
+never moves, with no failure to explain it: the worst available outcome, and worse than
+a plainly greyed-out button. Comparing version numbers instead ("newer than v0.42.0
+means capable") only moves the guess: it hard-codes a release boundary into the master,
+which then lies about any custom or back-ported build. A capability the node states
+about itself cannot go stale that way.
+
+**Why a separate key rather than a version floor in the catalog.** Same reason one
+level up: the catalog describes *images*, not *the firmware a given speaker is running
+right now*. Only the node knows that, and it costs one TXT key to say it.
+
+**Why `1` and not a version or a feature list.** There is exactly one thing the master
+needs to know at discovery time — will this node accept an update order. A richer
+capability vocabulary is a plausible future (`ota=2` for, say, delta updates), and
+treating "any other value" as not-capable rather than as an error leaves that door
+open: an old master meets a future `ota=2` node and declines to update it, which is the
+safe reading rather than a wrong one.
+
+**Why the absence of the key is not an error.** A pre-OTA node is a perfectly good
+speaker. It plays music, joins groups, takes volume — it simply cannot be updated over
+the network, which is the state the entire fleet is in today. Reporting that as a fault
+would light up every existing installation with a red badge for a capability nobody had
+last week. Reporting it as *not updatable* — distinct from *up to date* and from *out
+of date* — tells the operator the one true thing: this one still needs the USB cable.
 
 ## Risks / Trade-offs
 

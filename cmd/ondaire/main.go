@@ -864,6 +864,9 @@ func runCombined(ctx context.Context, opt options, cfg *config.Config, base *slo
 					FreeHeapKB:      st.FreeHeapKB,
 					CPUIdlePct:      st.CPUIdlePct,
 					ResetReason:     st.ResetReason,
+					OTAPhase:        st.OTAPhase,
+					OTAProgress:     st.OTAProgress,
+					OTAReason:       st.OTAReason,
 				})
 			}
 			return out

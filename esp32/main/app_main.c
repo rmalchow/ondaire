@@ -24,6 +24,7 @@
 #include "mdns_adv.h"
 #include "mgmt.h"
 #include "ota.h"
+#include "auth.h"
 #include "provision.h"
 #include "wire.h"
 
@@ -144,6 +145,26 @@ void app_main(void) {
                 up = netif_wait_ip(CONFIG_ONDAIRE_STA_CONNECT_TIMEOUT_MS);
             }
         }
+    }
+
+    // No management password → the setup portal, even though the network is right
+    // here and working. The case this exists for is an upgrade from firmware that
+    // predates over-the-air updates: such a node has Wi-Fi credentials and no
+    // password, so it would otherwise rejoin silently and be the one thing this
+    // whole feature exists to prevent — a speaker that cannot be updated without a
+    // cable. Landing in the portal makes the missing password impossible to ignore
+    // and fixable from a phone.
+    //
+    // The cost is real and worth stating: a node in this state does not play until
+    // someone sets the password. That is the intended trade — a silent speaker you
+    // can fix from the sofa beats a working one that needs a ladder later.
+    if (up && !auth_configured(cfg)) {
+        ESP_LOGW(TAG, "no management password set — opening the setup portal so one "
+                      "can be set without a cable (the speaker stays off the air "
+                      "until it is)");
+        netif_wifi_suppress_reconnect();
+        provision_start(true);
+        return;
     }
 
     if (up) {

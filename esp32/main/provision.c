@@ -135,7 +135,15 @@ static const char PAGE_HEAD[] =
     "<form method=POST action=/save>"
     "<label>Wi-Fi network</label>"
     "<select id=sel><option>scanning\xe2\x80\xa6</option></select>"
-    "<input name=ssid id=ssid autocomplete=off required placeholder=\"or type a network\">"
+    // The SSID input's value= is left open here so h_root can interpolate the
+    // network this node already knows. A node that landed in the portal only
+    // because it has no management password is already provisioned, and retyping
+    // an SSID you did not change is a good way to mistype it.
+    "<input name=ssid id=ssid autocomplete=off required placeholder=\"or type a network\" value=\"";
+
+// …the SSID value goes here…
+static const char PAGE_AFTER_SSID[] =
+    "\">"
     "<label>Password</label>"
     "<div class=pw><input id=pw name=pass type=password autocomplete=off>"
     "<button type=button class=eye id=eye aria-label=\"show password\">"
@@ -146,9 +154,9 @@ static const char PAGE_HEAD[] =
     "<line x1=1 y1=1 x2=23 y2=23/></svg>"
     "</button></div>"
     "<label>Speaker name</label><input name=name value=\"";
-// Split so the speaker name's current value can be interpolated between the two
-// halves; the management credential field follows it in PAGE_MID.
-static const char PAGE_MID[] =
+
+// …the speaker name goes here…
+static const char PAGE_AFTER_NAME[] =
     "\">"
     "<label>Management password <span style=\"opacity:.55\">(optional)</span></label>"
     "<div class=pw><input id=cw name=cred type=password autocomplete=new-password"
@@ -202,8 +210,10 @@ static esp_err_t h_root(httpd_req_t *req) {
     ens_config_t *g = config_get();
     httpd_resp_set_type(req, "text/html");
     httpd_resp_send_chunk(req, PAGE_HEAD, HTTPD_RESP_USE_STRLEN);
-    httpd_resp_send_chunk(req, g->name, HTTPD_RESP_USE_STRLEN);   // prefill current name
-    httpd_resp_send_chunk(req, PAGE_MID, HTTPD_RESP_USE_STRLEN);
+    httpd_resp_send_chunk(req, g->wifi_ssid, HTTPD_RESP_USE_STRLEN);   // prefill current network
+    httpd_resp_send_chunk(req, PAGE_AFTER_SSID, HTTPD_RESP_USE_STRLEN);
+    httpd_resp_send_chunk(req, g->name, HTTPD_RESP_USE_STRLEN);        // prefill current name
+    httpd_resp_send_chunk(req, PAGE_AFTER_NAME, HTTPD_RESP_USE_STRLEN);
     httpd_resp_send_chunk(req, PAGE_TAIL, HTTPD_RESP_USE_STRLEN);
     httpd_resp_send_chunk(req, NULL, 0);
     return ESP_OK;

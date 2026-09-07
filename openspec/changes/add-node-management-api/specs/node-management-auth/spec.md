@@ -48,6 +48,24 @@ from a rejected one. It SHALL otherwise serve its management API normally.
 - **WHEN** a credential is set over USB on a node that had none
 - **THEN** firmware installation becomes available to a request presenting it
 
+### Requirement: A node with no credential opens its setup portal at boot
+
+A node that has Wi-Fi credentials but no management credential SHALL open its captive
+setup portal at boot rather than entering normal operation, so that a credential can
+be set without physical access to the node's USB port. The portal SHALL pre-fill the
+network the node already knows.
+
+#### Scenario: Upgraded from firmware predating over-the-air updates
+
+- **WHEN** a node with working Wi-Fi credentials and no management credential boots
+- **THEN** it opens its setup portal
+- **AND** the portal's network field is pre-filled with the node's current network
+
+#### Scenario: Credential present
+
+- **WHEN** a node with both Wi-Fi and management credentials boots
+- **THEN** it joins the network and operates normally, with no portal
+
 ### Requirement: The credential is stored only as a salted, iterated hash
 
 A node SHALL store its management credential as a salted, iterated hash with a

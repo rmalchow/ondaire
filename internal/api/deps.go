@@ -204,4 +204,11 @@ type PlaybackStat struct {
 	FreeHeapKB  uint16 `json:"freeHeapKb"`  // free heap headroom
 	CPUIdlePct  uint8  `json:"cpuIdlePct"`  // FreeRTOS idle %, low ⇒ pegged
 	ResetReason uint8  `json:"resetReason"` // esp_reset_reason() at boot
+
+	// v3 firmware-update telemetry (playback nodes that support over-the-air
+	// updates). Phase 0 covers both "idle" and "this node never reports it", which
+	// is the same thing to an operator: nothing is being installed.
+	OTAPhase    uint8 `json:"otaPhase"`    // 0 idle, 1 downloading, 2 verifying, 3 pending-reboot, 4 failed
+	OTAProgress uint8 `json:"otaProgress"` // 0..100 while downloading
+	OTAReason   uint8 `json:"otaReason"`   // failure reason when the phase is failed
 }

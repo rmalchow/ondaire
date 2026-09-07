@@ -149,10 +149,13 @@ func TestStatusRoundTrip(t *testing.T) {
 		FreeHeapKB:      212,
 		CPUIdlePct:      3, // pegged
 		ResetReason:     6, // e.g. task watchdog
+		OTAPhase:        1, // v3 firmware-update telemetry: downloading…
+		OTAProgress:     42,
+		OTAReason:       0,
 	}
 	buf := s.AppendTo(nil)
-	if len(buf) != StatusLenV2 {
-		t.Fatalf("AppendTo len = %d, want %d", len(buf), StatusLenV2)
+	if len(buf) != StatusLenV3 {
+		t.Fatalf("AppendTo len = %d, want %d", len(buf), StatusLenV3)
 	}
 	got, err := DecodeStatus(buf)
 	if err != nil {
@@ -160,6 +163,25 @@ func TestStatusRoundTrip(t *testing.T) {
 	}
 	if got != s {
 		t.Fatalf("round-trip got %+v want %+v", got, s)
+	}
+}
+
+// A v2 (108-byte) payload from a node that predates over-the-air updates must decode
+// with the update fields left zero — which reads as "not updating", the truth for a
+// node that cannot update at all.
+func TestStatusDecodeV2BackwardCompat(t *testing.T) {
+	full := StatusPayload{NodeID: [16]byte{9}, Synced: true, RSSI: -55, OTAPhase: 3}
+	buf := full.AppendTo(nil)[:StatusLenV2] // truncate to what an older node sends
+
+	got, err := DecodeStatus(buf)
+	if err != nil {
+		t.Fatalf("DecodeStatus(v2): %v", err)
+	}
+	if got.RSSI != -55 || !got.Synced {
+		t.Fatalf("v2 fields lost: %+v", got)
+	}
+	if got.OTAPhase != 0 || got.OTAProgress != 0 || got.OTAReason != 0 {
+		t.Fatalf("update fields should be zero for a v2 payload, got %+v", got)
 	}
 }
 

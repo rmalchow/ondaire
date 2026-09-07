@@ -189,6 +189,30 @@ to install firmware on it. The open route therefore rejects the credential field
 outright; USB and the captive portal, both of which imply standing next to the
 speaker, remain the only way in.
 
+### D3a — A node with no credential boots into its setup portal
+
+**Decision.** A node that has Wi-Fi credentials but no management credential does not
+join and go quiet; it opens the captive setup portal, with its current network
+pre-filled so only the password needs typing.
+
+**Why.** The case is a speaker upgraded from firmware that predates over-the-air
+updates. It has working Wi-Fi and no password, so without this rule it rejoins
+silently and becomes exactly the thing this work exists to eliminate: a speaker that
+cannot be updated without a cable — and one whose owner has no reason to notice until
+the next update, when the ladder comes out. Landing in the portal makes the missing
+password impossible to miss and fixable from a phone.
+
+**The cost, stated plainly.** A node in this state does not play until someone
+provisions it. That is the trade being made: a silent speaker you can fix from the
+sofa, against a working one that needs physical access later. It applies to exactly
+one transition, once per speaker.
+
+**Why not run the portal alongside normal operation.** Tempting — the speaker would
+keep playing — but the portal is an AP plus a second HTTP server, and the whole reason
+the portal and the management server are mutually exclusive is that this device has
+RAM for one. It would also be a state with no end: nothing would ever force the
+password to be set.
+
 ### D4 — The credential is optional, but a weak one is not accepted
 
 **Decision.** A credential is optional: `config_validate()` accepts a configuration

@@ -15,6 +15,9 @@ import (
 	"net/http"
 
 	"github.com/labstack/echo/v4"
+
+	"ondaire/internal/firmware"
+	"ondaire/internal/nodemgmt"
 )
 
 // Config bundles everything the API needs, wired by main (K).
@@ -40,11 +43,18 @@ type Config struct {
 	// step a no-op (persist+replicate still happen). opus/input disabling needs no
 	// live swap — effective caps gate new sessions and the constructors refuse.
 	ApplyDisabled func(disabled []string)
-	Ports         PortsResp    // actually-bound ports (§2), surfaced by /api/status
-	Listener      net.Listener // HTTP listener from netx.BindTCP (K owns binding)
-	DistFS        fs.FS        // SPA build FS = web.DistFS (D15)
-	Version       string       // build version, advertised by the MCP server; "" ok
-	Log           *slog.Logger
+	// Firmware is the master's firmware store (catalog, cache, uploads). nil on a
+	// master built without one, which simply means the firmware routes are absent.
+	Firmware *firmware.Store
+	// NodeMgmt talks to a node's own management API to install firmware. nil
+	// disables the update route. It holds no credentials: one is supplied per
+	// request and discarded with it.
+	NodeMgmt *nodemgmt.Client
+	Ports    PortsResp    // actually-bound ports (§2), surfaced by /api/status
+	Listener net.Listener // HTTP listener from netx.BindTCP (K owns binding)
+	DistFS   fs.FS        // SPA build FS = web.DistFS (D15)
+	Version  string       // build version, advertised by the MCP server; "" ok
+	Log      *slog.Logger
 }
 
 // maxBodyBytes caps every request body (§9, body size guard). Sized for a

@@ -49,6 +49,7 @@ const (
 	SetEqLen    = 2   // D65: master-driven cross-room equalization delay
 	StatusLen   = 103 // §6.3 v1 minimum — decode guard; older nodes send exactly this
 	StatusLenV2 = 108 // v1 + 5B health telemetry (rssi, freeHeapKB, cpuIdle, resetReason)
+	StatusLenV3 = 111 // v2 + 3B firmware-update telemetry (phase, progress, reason)
 )
 
 // errBadControl is returned when a control payload is too short / malformed.
@@ -238,12 +239,20 @@ type StatusPayload struct {
 	FreeHeapKB  uint16 // free heap / 1024
 	CPUIdlePct  uint8  // FreeRTOS idle-time %, 0..100
 	ResetReason uint8  // esp_reset_reason() at boot (crash vs clean power-on)
+
+	// v3 firmware-update telemetry. OTAPhase 0 means idle on a node that reports
+	// it and "unknown" on one that does not — the two are indistinguishable here
+	// and deliberately so: a node too old to report a phase is not updating.
+	OTAPhase    uint8 // 0 idle, 1 downloading, 2 verifying, 3 pending-reboot, 4 failed
+	OTAProgress uint8 // 0..100 while downloading
+	OTAReason   uint8 // failure reason when the phase is failed
 }
 
-// AppendTo appends the 108-byte v2 STATUS payload to dst (offsets per §6.3). The
-// trailing 5 health bytes are backward-compatible: a v1 master reads only 0..102.
+// AppendTo appends the 111-byte v3 STATUS payload to dst (offsets per §6.3). The
+// trailing bytes are backward-compatible in both directions: an older master reads
+// only the prefix it knows, and a newer one treats each earlier length as valid.
 func (s StatusPayload) AppendTo(dst []byte) []byte {
-	var b [StatusLenV2]byte
+	var b [StatusLenV3]byte
 	copy(b[0:16], s.NodeID[:])
 	var flags byte
 	if s.Synced {
@@ -272,6 +281,9 @@ func (s StatusPayload) AppendTo(dst []byte) []byte {
 	binary.BigEndian.PutUint16(b[104:106], s.FreeHeapKB)
 	b[106] = s.CPUIdlePct
 	b[107] = s.ResetReason
+	b[108] = s.OTAPhase
+	b[109] = s.OTAProgress
+	b[110] = s.OTAReason
 	return append(dst, b[:]...)
 }
 
@@ -311,6 +323,16 @@ func DecodeStatus(p []byte) (StatusPayload, error) {
 	}
 	if len(p) >= 108 {
 		s.ResetReason = p[107]
+	}
+	// v3 firmware-update telemetry.
+	if len(p) >= 109 {
+		s.OTAPhase = p[108]
+	}
+	if len(p) >= 110 {
+		s.OTAProgress = p[109]
+	}
+	if len(p) >= 111 {
+		s.OTAReason = p[110]
 	}
 	return s, nil
 }

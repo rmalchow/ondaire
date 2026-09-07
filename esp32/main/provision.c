@@ -150,12 +150,13 @@ static const char PAGE_HEAD[] =
 // halves; the management credential field follows it in PAGE_MID.
 static const char PAGE_MID[] =
     "\">"
-    "<label>Management password</label>"
+    "<label>Management password <span style=\"opacity:.55\">(optional)</span></label>"
     "<div class=pw><input id=cw name=cred type=password autocomplete=new-password"
-    " minlength=12 required placeholder=\"at least 12 characters\"></div>"
-    "<div style=\"font-size:.82em;opacity:.62;margin:-.3em 0 .2em\">Guards this"
-    " speaker&rsquo;s settings and firmware updates over the network. Unique per"
-    " speaker; only recoverable over USB.</div>";
+    " minlength=12 placeholder=\"at least 12 characters\"></div>"
+    "<div style=\"font-size:.82em;opacity:.62;margin:-.3em 0 .2em\">Only needed to"
+    " update this speaker&rsquo;s firmware over the network. Leave blank and it works"
+    " normally &mdash; it just takes new firmware over USB. Unique per speaker; only"
+    " recoverable over USB.</div>";
 static const char PAGE_TAIL[] =
     "<button class=save>Save &amp; reboot</button>"
     "</form></div>"
@@ -275,15 +276,18 @@ static esp_err_t h_save(httpd_req_t *req) {
     // The management credential, hashed here and never stored in clear. The portal
     // is one of the two physical-access paths allowed to set it without proving a
     // current one (the other is USB) — you have to be standing next to the speaker
-    // on its own soft-AP to reach this form at all.
+    // on its own soft-AP to reach this form at all. Optional: it gates firmware
+    // updates over the network and nothing else.
     const char *cred_err = NULL;
     if (httpd_query_key_value(body, "cred", cred, sizeof cred) == ESP_OK && cred[0]) {
         urldecode(cred);
         if (!auth_set_plain(g, cred, &cred_err)) cred_err = cred_err ? cred_err : "credential rejected";
         else cred_err = NULL;
-    } else if (!auth_configured(g)) {
-        cred_err = "Management password is required.";
     }
+    // Left blank: fine. The speaker works, joins groups and plays; it simply has no
+    // network firmware-update path until someone sets one. An empty field also
+    // never CLEARS an existing credential — that would silently disarm a node whose
+    // owner just wanted to retype their Wi-Fi password.
 
     const char *reason = NULL;
     if (cred_err) {

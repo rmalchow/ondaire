@@ -33,12 +33,13 @@ is the recovery path when everything else has failed.
 
 **Goals:**
 
-1. No management operation — configuration change, reboot, or firmware update —
-   succeeds without the node's credential.
+1. No firmware installation succeeds without the node's credential. Configuration
+   and reboot are deliberately open: they sit at the trust level the control plane
+   already operates at (D3).
 2. The credential is never *stored* in a form that is password-equivalent, so a
    recovered flash dump yields nothing usable.
-3. A node with no credential configured has no management surface, rather than an
-   open one.
+3. A node with no credential configured cannot be given firmware over the network,
+   and says so plainly rather than presenting a lock with no key.
 4. Losing the credential is recoverable without a soldering iron: USB is the reset
    path.
 5. One configuration model, reachable over both USB and HTTP, so the two cannot
@@ -144,38 +145,70 @@ convenience" would mean the weaker path is the one people use. One way in.
 *forgotten* one, both still require USB or the portal — there is no current credential
 to prove in either case. That keeps the recovery story intact (Goal 4).
 
-### D3 — No credential means no management surface
+### D3 — The credential guards firmware, and only firmware
 
-**Decision.** A node with no credential configured does not start the management HTTP
-server at all. It is not "open until configured"; the API does not exist.
+**Decision.** The management server always runs. Reading configuration, writing it,
+and rebooting need no credential. Installing firmware — and replacing the credential
+itself — do. A node with no credential configured serves the API normally and refuses
+every update request, saying specifically that no credential is set rather than
+answering with an authentication challenge.
 
-**Why.** The alternative — an open API until someone sets a password — means every
-node is remotely reprogrammable for the window between first boot and configuration,
-and permanently so for any node the operator forgets. "Insecure by default until
-someone remembers" is the failure mode this decision exists to make impossible.
-Combined with making the field mandatory in the portal and console (D4), the window
-never opens.
+**Why the line is there and not somewhere else.** Ask what a password in front of
+"rename this speaker" would actually buy. Anyone who can reach a node's management
+port can already reach its control port, where an unauthenticated `ATTACH` lets them
+take the speaker over and play whatever they like through it. That is not an
+oversight in this project; it is what the control plane is, deliberately, on a
+trusted LAN. So authentication on configuration would not close a door — it would
+leave the door open and put a lock on the window, while making the legitimate owner
+type a password to rename their own speaker.
 
-**Consequence.** Existing already-deployed nodes updated to this firmware have no
-credential in NVS and will come up with no management API. That is the correct
-behaviour, and it is called out in the migration plan: those nodes need one USB visit
-each — the last one they should ever need.
+Firmware is the one verb where the consequence differs in kind rather than degree.
+An unauthorised `ATTACH` is an audio nuisance that ends when you unplug it. An
+unauthorised firmware install is arbitrary code execution on a device inside the
+network, persisting across reboots, on hardware whose recovery is a USB cable and a
+ladder. That gap is what a credential is worth typing for.
 
-### D4 — The credential is mandatory wherever configuration is written
+**What an earlier revision of this design got wrong.** It required a credential for
+every configuration write and refused to start the server without one, reasoning
+that a node should never be "open until configured". The reasoning was sound about
+firmware and wrong about everything else: applied to configuration it produced a rule
+where an already-deployed speaker could not be renamed until someone visited it with
+a cable — a USB trip, which is the exact cost this whole body of work exists to
+delete, incurred to protect an operation that was never protected anyway.
 
-**Decision.** `config_validate()` rejects a configuration whose credential is empty or
-shorter than a minimum length. The portal form and the console's `set` both surface
-it as a required field.
+**Consequence.** Already-deployed nodes updated to this firmware have no credential
+and stay fully usable and fully configurable; they simply cannot take firmware over
+the network until someone sets one. That visit is not an extra trip: those nodes need
+a USB flash to get this firmware in the first place, and the credential is set in the
+same visit.
 
-**Why in `config_validate` specifically.** That function is already the single
-chokepoint every write passes through — `config_save()` validates before persisting,
-and both the console and the portal go through it. Enforcing there means no new write
-path can accidentally bypass the requirement, which is a much stronger guarantee than
-checking in each caller.
+**Why the first credential still cannot be set over the open configuration route.**
+It is tempting — it would remove the visit entirely — but it would mean anyone who
+can reach an unclaimed speaker can claim it, and claiming it is precisely the right
+to install firmware on it. The open route therefore rejects the credential field
+outright; USB and the captive portal, both of which imply standing next to the
+speaker, remain the only way in.
 
-**Minimum length rather than a complexity rule.** Because HA1 is brute-forceable
-(D1), length is the property that matters. Complexity rules produce `Passw0rd!` and
-protect nothing.
+### D4 — The credential is optional, but a weak one is not accepted
+
+**Decision.** A credential is optional: `config_validate()` accepts a configuration
+without one, and the portal offers the field as optional. What it does enforce is
+that a credential which *is* set meets the node's minimum work factor, and
+`auth_set_plain()` enforces a minimum length on the plaintext it is given.
+
+**Why validation still owns the work-factor rule.** `config_save()` funnels every
+write through `config_validate()`, so a rule enforced there cannot be bypassed by a
+write path added later — a much stronger guarantee than remembering to check in each
+caller. The length rule cannot live there, because by validation time the credential
+is a hash; it lives where the plaintext is.
+
+**Minimum length rather than a complexity rule.** Because a stolen hash can be
+attacked by guessing (D1), length is the property that matters. Complexity rules
+produce `Passw0rd!` and protect nothing.
+
+**Why optional is safe here and would not be everywhere.** The credential's only job
+is to gate firmware (D3). A node without one has not left a door unlocked — it has
+declined to install a door, and the room behind it is empty.
 
 ### D5 — One configuration model, two transports
 
@@ -271,10 +304,19 @@ denial-of-service (an attacker could lock the operator out of their own speakers
 but a small fixed delay on a failed authentication makes online guessing impractical
 while never locking anyone out permanently. Cheap, and worth doing.
 
-**[Already-deployed nodes lose their management surface until visited]** → Correct
-behaviour per D3, not a defect, but it is a real operational cost: one USB visit per
-existing speaker. Called out in the migration plan so it is planned rather than
-discovered.
+**[Already-deployed nodes cannot be updated over the network until visited]** →
+Correct behaviour per D3, not a defect, and no longer an extra cost: those nodes need
+a USB flash to reach this firmware at all, and the credential is set in that same
+visit. They remain fully usable and configurable throughout.
+
+**[Configuration and reboot are open to anyone on the LAN]** → Accepted, and
+deliberately consistent with the control plane, which already takes `ATTACH` from
+anyone who can reach it. The realistic abuse is renaming a speaker or rebooting it —
+recoverable, visible, and no worse than what the existing protocol already permits. A
+Wi-Fi change is the one open write with lasting consequence, which is why D6's
+confirm-or-revert is not optional. If the project's LAN-trust posture is ever
+revisited, it should be revisited for the control plane and this route together, not
+for this one alone.
 
 **[A Wi-Fi change over HTTP strands a speaker]** → D6's confirm-or-revert, sharing
 its shape with the OTA rollback. This is the risk most worth testing deliberately

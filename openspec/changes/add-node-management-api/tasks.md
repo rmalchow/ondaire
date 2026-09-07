@@ -2,18 +2,18 @@
 
 - [x] 1.1 Add the management credential to `ens_config_t` (`esp32/main/config.h`) as a salt + PBKDF2 hash + work factor, never the plaintext and never a form the API can return
 - [x] 1.2 Persist and load it in `esp32/main/config.c` alongside the existing `nvs_set_str`/`get_str` fields
-- [x] 1.3 Enforce the credential in `config_validate()` — empty or shorter than the minimum length fails with a reason. Enforce it there specifically, not in each caller: `config_save()` already funnels every write through it, so no future write path can bypass the rule (design D4)
+- [x] 1.3 Enforce the credential's WORK FACTOR in `config_validate()` when one is set; a node with no credential validates fine (design D4, revised — the credential gates firmware only, so requiring one to rename a speaker would have cost a USB trip to protect an operation that was never protected). Enforce it there and not in each caller: `config_save()` funnels every write through it
 - [x] 1.4 Write `esp32/main/auth.c` / `auth.h`: derive a PBKDF2-SHA256 hash via mbedtls with a per-node random salt, and verify a presented credential in constant time
 - [x] 1.5 Accept the credential in the USB console's `set` (`esp32/main/console.c`) and confirm `get` reports only whether one is configured, never a recoverable value
-- [x] 1.6 Add the required credential field to the captive-portal form and its `/save` handler (`esp32/main/provision.c`)
-- [x] 1.7 Unit-test `config_validate()` for the empty and too-short cases, and `auth.c` for verify-accepts-correct, verify-rejects-wrong, and same-credential-different-salt-yields-different-hash
+- [x] 1.6 Add the OPTIONAL credential field to the captive-portal form and its `/save` handler (`esp32/main/provision.c`); an empty field never clears an existing credential
+- [x] 1.7 Unit-test `config_validate()` for the no-credential (accepted) and weak-work-factor (rejected) cases, and `auth.c` for verify-accepts-correct, verify-rejects-wrong, too-short-refused, and same-credential-different-salt-yields-different-hash
 
 ## 2. Management HTTP server
 
 - [x] 2.1 Write `esp32/main/mgmt.c` / `mgmt.h`: a second `esp_http_server` instance, started from `services_task` in `app_main.c` once the node has an IP
-- [x] 2.2 Refuse to start the server when no credential is configured (design D3) — the surface must not exist rather than exist unauthenticated
+- [x] 2.2 Serve the API whether or not a credential is configured, and refuse the firmware and credential-rotation verbs with a distinguishable "no credential on this node" when there is none (design D3, revised)
 - [x] 2.3 Ensure the portal and the management server are never running simultaneously, so RAM is budgeted for one `httpd` instance and not two
-- [x] 2.4 Add Basic authentication as a gate in front of every route, including reads; verify against the stored salted hash, and apply a fixed delay on failure without ever locking out permanently
+- [x] 2.4 Add Basic authentication in front of the PRIVILEGED routes only (firmware install, credential rotation); verify against the stored salted hash, and apply a fixed delay on failure without ever locking out permanently. Config reads/writes and reboot are open, at the control plane's trust level
 - [x] 2.5 Advertise the management port as an mDNS TXT key in `esp32/main/mdns_adv.c`
 - [x] 2.6 Add `esp_http_server` as an explicit dependency and `mbedtls` for PBKDF2-SHA256 in `esp32/main/CMakeLists.txt`
 

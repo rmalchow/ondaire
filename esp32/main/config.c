@@ -160,17 +160,17 @@ bool config_validate(const ens_config_t *c, const char **reason) {
         *reason = "disc_mode=1 needs master_ip + source_port + stream_port";
         return false;
     }
-    // Every persisted configuration carries a management credential (design D4).
-    // Enforced HERE and not in each caller on purpose: config_save() funnels every
-    // write through this function, so no write path added later can quietly skip it
-    // — a much stronger guarantee than remembering to check in three places. The
-    // length rule lives where the plaintext is (auth_set_plain); by this point the
-    // credential is a hash, and only its presence and work factor are checkable.
-    if (c->cred_iters == 0) {
-        *reason = "management credential required (set it over USB or the portal)";
-        return false;
-    }
-    if (c->cred_iters < ONDAIRE_KDF_MIN_ITERS) {
+    // A management credential is OPTIONAL: a speaker with none is fully usable and
+    // fully configurable, it simply cannot be given new firmware over the network
+    // (design D4). Requiring one for every config write would have made an ordinary
+    // rename on an existing speaker fail until someone visited it with a cable —
+    // for a password that guards nothing that write could reach.
+    //
+    // What is NOT optional is the strength of one that IS set: a stored hash below
+    // the node's floor is cheap to reverse, and nothing about the node would look
+    // wrong afterwards. Checked here rather than in each caller because
+    // config_save() funnels every write through this function.
+    if (c->cred_iters != 0 && c->cred_iters < ONDAIRE_KDF_MIN_ITERS) {
         *reason = "management credential hashed below this node's minimum work factor";
         return false;
     }

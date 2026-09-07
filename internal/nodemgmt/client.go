@@ -1,7 +1,15 @@
-// Package nodemgmt talks to a playback node's authenticated management API — the
-// HTTP server an ESP32 node runs once it has a credential (esp32/main/mgmt.c). It
-// is how the master reads or changes a node's configuration, reboots it, and orders
-// a firmware update on the operator's behalf.
+// Package nodemgmt talks to a playback node's management API (esp32/main/mgmt.c):
+// read or change a node's configuration, reboot it, and order a firmware update on
+// the operator's behalf.
+//
+// Only the firmware verbs authenticate. Configuration and reboot are open on the
+// LAN, at exactly the trust level the rest of this project already operates at —
+// anyone who can reach a node can already ATTACH it and play through it,
+// unauthenticated, because that is what the control plane is. Firmware is the one
+// verb whose consequence is different in kind: arbitrary code execution on a device
+// inside the network, persisting across reboots. So that is where the credential
+// sits, and a node without one is not a misconfigured node — it is a node that
+// simply cannot be updated remotely.
 //
 // The defining property is what this package does NOT have: a credential store.
 // Every call takes the node's credential as a parameter, uses it for that one
@@ -37,18 +45,23 @@ import (
 // versus go and look at the speaker — so they must never collapse into one
 // "request failed".
 var (
-	// ErrNoCredential means the caller supplied none. The request is not attempted:
-	// an unauthenticated probe would only ever produce a 401, and sending one
-	// invites treating 401 as "maybe it needs a password", which is how optional
-	// authentication happens by accident.
+	// ErrNoCredential means an authenticated operation was asked for without one.
+	// The request is not attempted: an unauthenticated probe would only ever produce
+	// a 401, and sending one invites treating 401 as "maybe it needs a password",
+	// which is how optional authentication happens by accident.
 	ErrNoCredential = errors.New("nodemgmt: no credential supplied")
 
 	// ErrUnauthorized means the node rejected the credential (401/403).
 	ErrUnauthorized = errors.New("nodemgmt: node rejected the credential")
 
-	// ErrNoManagementAPI means the node advertises no management port — it has no
-	// credential configured, so it runs no server (esp32 design D3). Distinct from
-	// unreachable: this node is fine, it simply needs one USB visit.
+	// ErrNoCredentialOnNode means the node has no credential configured at all, so
+	// it cannot authenticate anything and cannot be updated over the network (409).
+	// Distinct from a wrong password: the fix is a USB visit to set one, not another
+	// guess. The node is otherwise healthy and fully configurable.
+	ErrNoCredentialOnNode = errors.New("nodemgmt: node has no management credential set")
+
+	// ErrNoManagementAPI means the node advertises no management port — firmware
+	// too old to run the server at all. Distinct from unreachable.
 	ErrNoManagementAPI = errors.New("nodemgmt: node exposes no management API")
 )
 
@@ -75,15 +88,12 @@ func (t Target) url(path string) string {
 	return "http://" + net.JoinHostPort(t.Addr, strconv.Itoa(t.Port)) + path
 }
 
-// do performs one authenticated request. `cred` is used here and nowhere else: it
-// is not stored on the Client, not captured in a closure, and not logged. Note that
-// it does reach the wire in the clear — there is no TLS on the node, and that is a
-// stated non-goal of the design, not an oversight; the protection is against an
-// unauthenticated party CHANGING anything, not against one observing it.
+// do performs one request, authenticating only when `cred` is non-empty. `cred` is
+// used here and nowhere else: it is not stored on the Client, not captured in a
+// closure, and not logged. Note that it does reach the wire in the clear — there is
+// no TLS on the node, and that is a stated non-goal of the design rather than an
+// oversight.
 func (c *Client) do(ctx context.Context, t Target, method, path, cred string, body any) ([]byte, error) {
-	if cred == "" {
-		return nil, ErrNoCredential
-	}
 	if t.Port == 0 {
 		return nil, ErrNoManagementAPI
 	}
@@ -104,10 +114,12 @@ func (c *Client) do(ctx context.Context, t Target, method, path, cred string, bo
 	if body != nil {
 		req.Header.Set("Content-Type", "application/json")
 	}
-	// The username is ignored by the node (one credential, one implied user), but
-	// Basic requires a field, so it carries a constant rather than anything
-	// identifying.
-	req.SetBasicAuth("ondaire", cred)
+	if cred != "" {
+		// The username is ignored by the node (one credential, one implied user),
+		// but Basic requires a field, so it carries a constant rather than anything
+		// identifying.
+		req.SetBasicAuth("ondaire", cred)
+	}
 
 	resp, err := c.http.Do(req)
 	if err != nil {
@@ -124,10 +136,24 @@ func (c *Client) do(ctx context.Context, t Target, method, path, cred string, bo
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		return nil, ErrUnauthorized
+	case resp.StatusCode == http.StatusConflict:
+		// The node's way of saying it has no credential to check against.
+		return nil, ErrNoCredentialOnNode
 	case resp.StatusCode >= 400:
 		return nil, fmt.Errorf("nodemgmt: %s: %s", resp.Status, nodeError(payload))
 	}
 	return payload, nil
+}
+
+// doAuthed is do() for the privileged verbs — firmware and credential rotation.
+// It refuses to send anything without a credential rather than letting the request
+// go out bare and reading the 401 that comes back: treating 401 as "maybe it wants
+// a password" is how authentication quietly becomes optional.
+func (c *Client) doAuthed(ctx context.Context, t Target, method, path, cred string, body any) ([]byte, error) {
+	if cred == "" {
+		return nil, ErrNoCredential
+	}
+	return c.do(ctx, t, method, path, cred, body)
 }
 
 // nodeError pulls the node's own explanation out of its {"ok":false,"err":"…"}
@@ -152,11 +178,12 @@ func nodeError(payload []byte) string {
 // silently drop fields a newer node knows about.
 type Config map[string]any
 
-// GetConfig reads a node's configuration. The node never returns its Wi-Fi password
-// or anything from which its credential could be recovered — only `wifi_set` and
-// `cred_set` booleans saying whether each exists.
-func (c *Client) GetConfig(ctx context.Context, t Target, cred string) (Config, error) {
-	body, err := c.do(ctx, t, http.MethodGet, "/api/config", cred, nil)
+// GetConfig reads a node's configuration. Unauthenticated, like the control plane.
+// The node never returns its Wi-Fi password or anything from which its credential
+// could be recovered — only `wifi_set` and `cred_set` booleans saying whether each
+// exists. `cred_set` is what tells a master whether this node can be updated at all.
+func (c *Client) GetConfig(ctx context.Context, t Target) (Config, error) {
+	body, err := c.do(ctx, t, http.MethodGet, "/api/config", "", nil)
 	if err != nil {
 		return nil, err
 	}
@@ -171,16 +198,19 @@ func (c *Client) GetConfig(ctx context.Context, t Target, cred string) (Config, 
 }
 
 // SetConfig writes the given fields. Fields absent from `fields` are left alone by
-// the node, so this is a patch, not a replacement.
-func (c *Client) SetConfig(ctx context.Context, t Target, cred string, fields Config) error {
-	_, err := c.do(ctx, t, http.MethodPost, "/api/config", cred, map[string]any{"cfg": fields})
+// the node, so this is a patch, not a replacement. Unauthenticated: changing a
+// speaker's name or delay is the same class of act as retuning it over the control
+// plane, which needs no password either.
+func (c *Client) SetConfig(ctx context.Context, t Target, fields Config) error {
+	_, err := c.do(ctx, t, http.MethodPost, "/api/config", "", map[string]any{"cfg": fields})
 	return err
 }
 
 // Reboot restarts the node. It answers before rebooting, so a nil return means the
-// order was accepted rather than that the node is back.
-func (c *Client) Reboot(ctx context.Context, t Target, cred string) error {
-	_, err := c.do(ctx, t, http.MethodPost, "/api/reboot", cred, nil)
+// order was accepted rather than that the node is back. Unauthenticated: the worst
+// it costs is a few seconds of silence, which anyone on the LAN can already cause.
+func (c *Client) Reboot(ctx context.Context, t Target) error {
+	_, err := c.do(ctx, t, http.MethodPost, "/api/reboot", "", nil)
 	return err
 }
 
@@ -193,9 +223,12 @@ type Rotation struct {
 	Hash       string `json:"hash"` // hex, 32 bytes
 }
 
-// SetCredential rotates a node's credential. `cred` is the CURRENT credential,
-// which authenticates the request; `next` carries the new one pre-hashed.
+// SetCredential rotates a node's credential. Authenticated — this and the firmware
+// update are the two verbs that are. `cred` is the CURRENT credential, which
+// authenticates the request; `next` carries the new one pre-hashed. Setting a FIRST
+// credential is not possible here: there is nothing to prove, so it stays a USB or
+// captive-portal act.
 func (c *Client) SetCredential(ctx context.Context, t Target, cred string, next Rotation) error {
-	_, err := c.do(ctx, t, http.MethodPost, "/api/credential", cred, next)
+	_, err := c.doAuthed(ctx, t, http.MethodPost, "/api/credential", cred, next)
 	return err
 }

@@ -57,13 +57,35 @@ static esp_err_t reply_err(httpd_req_t *req, const char *status, const char *msg
 
 // --- authentication ---------------------------------------------------------
 
-// Verify the request's Basic credentials. On failure this sends the response
-// itself (so a handler can simply return) and answers after a delay.
+// Gate for the PRIVILEGED verbs — the ones that can put new code on the device, or
+// change the credential itself. Verify the request's Basic credentials; on failure
+// this sends the response itself (so a handler can simply return) and answers after
+// a delay.
+//
+// Configuration and reboot deliberately do NOT go through here. They sit at exactly
+// the trust level the rest of this project already operates at: anyone on the LAN
+// can already ATTACH a speaker, retune it, and play whatever they like through it,
+// unauthenticated, because that is what the control plane is. A password in front
+// of "rename this speaker" would not close that door, it would only make the
+// legitimate owner type something. Firmware is the one verb where the consequence
+// is different in kind — arbitrary code execution on a device inside the network,
+// persisting across reboots — so that is where the line is drawn.
 //
 // The username is accepted and ignored: there is one credential and one implied
 // user, and inventing a username to also get wrong helps nobody. Browsers need
 // *something* in the field, so anything is allowed there.
 static bool authed(httpd_req_t *req) {
+    if (!auth_configured(config_get())) {
+        // No credential set: there is nothing to authenticate against, so the
+        // privileged verbs do not exist on this node. Say so plainly rather than
+        // returning 401 — the operator's next step is a USB visit to set one, not
+        // another guess at a password that was never configured.
+        reply_err(req, "409 Conflict",
+                  "no management credential on this node — set one over USB "
+                  "or the captive portal first");
+        return false;
+    }
+
     bool ok = false;
     char *hdr = NULL;
     size_t len = httpd_req_get_hdr_value_len(req, "Authorization");
@@ -119,7 +141,10 @@ static char *read_body(httpd_req_t *req) {
 // --- handlers ---------------------------------------------------------------
 
 static esp_err_t h_get_config(httpd_req_t *req) {
-    if (!authed(req)) return ESP_OK;
+    // Open, like the control plane. Note what it does and does not reveal: the
+    // Wi-Fi SSID yes, the Wi-Fi password never, and of the credential only whether
+    // one exists (`cred_set`) — which is exactly what a master needs to know before
+    // offering a firmware update.
     cJSON *root = cJSON_CreateObject();
     cJSON_AddTrueToObject(root, "ok");
     cJSON_AddItemToObject(root, "cfg", cfgapi_snapshot());
@@ -127,7 +152,6 @@ static esp_err_t h_get_config(httpd_req_t *req) {
 }
 
 static esp_err_t h_post_config(httpd_req_t *req) {
-    if (!authed(req)) return ESP_OK;
     char *body = read_body(req);
     if (!body) return reply_err(req, "400 Bad Request", "missing or oversized body");
 
@@ -147,7 +171,6 @@ static esp_err_t h_post_config(httpd_req_t *req) {
 }
 
 static esp_err_t h_reboot(httpd_req_t *req) {
-    if (!authed(req)) return ESP_OK;
     ESP_LOGW(TAG, "reboot requested over the management API");
     esp_err_t e = reply_ok(req);
     // Answer first: a caller that never learns whether its reboot was accepted has
@@ -224,11 +247,6 @@ static esp_err_t h_credential(httpd_req_t *req) {
 
 bool mgmt_start(uint16_t port) {
     if (s_srv) return true;
-    if (!auth_configured(config_get())) {
-        ESP_LOGW(TAG, "no management credential — management API NOT started "
-                      "(set one over USB or the captive portal)");
-        return false;
-    }
 
     httpd_config_t cfg = HTTPD_DEFAULT_CONFIG();
     cfg.server_port = port;
@@ -256,7 +274,10 @@ bool mgmt_start(uint16_t port) {
         httpd_register_uri_handler(s_srv, &routes[i]);
 
     s_port = port;
-    ESP_LOGI(TAG, "management API on :%u (authenticated)", (unsigned)port);
+    ESP_LOGI(TAG, "management API on :%u (config open; firmware update %s)",
+             (unsigned)port,
+             auth_configured(config_get()) ? "authenticated"
+                                           : "UNAVAILABLE — no credential set");
     return true;
 }
 

@@ -2,15 +2,15 @@
 
 ### Requirement: A node on the network serves a management API
 
-A node that has joined the network and has a credential configured SHALL serve an
-HTTP management API for as long as it is on the network, and SHALL advertise its
-management port over mDNS. This is distinct from the captive portal, which serves
-only while the node is unprovisioned or has failed to obtain an address.
+A node that has joined the network SHALL serve an HTTP management API for as long as
+it is on the network, and SHALL advertise its management port over mDNS. This is
+distinct from the captive portal, which serves only while the node is unprovisioned
+or has failed to obtain an address.
 
 #### Scenario: API available while operating
 
-- **WHEN** a configured node is on the network and playing audio
-- **THEN** the management API accepts authenticated requests
+- **WHEN** a node is on the network and playing audio
+- **THEN** the management API accepts requests
 
 #### Scenario: Management port is discoverable
 
@@ -22,20 +22,33 @@ only while the node is unprovisioned or has failed to obtain an address.
 - **WHEN** the node is serving the captive portal
 - **THEN** the management server is not running, and vice versa
 
-### Requirement: Every management operation requires authentication
+### Requirement: Firmware operations require authentication; configuration does not
 
-The management API SHALL reject every unauthenticated request, including reads.
-
-#### Scenario: Unauthenticated read
-
-- **WHEN** the configuration is requested without credentials
-- **THEN** the node responds with an authentication challenge and no configuration
-  data
+The management API SHALL require authentication for installing firmware and for
+changing the management credential. It SHALL NOT require authentication for reading
+configuration, writing configuration, or rebooting, which sit at the same trust level
+as the node's existing unauthenticated control plane.
 
 #### Scenario: Unauthenticated update trigger
 
 - **WHEN** a firmware update is requested without credentials
 - **THEN** the node rejects it and no update begins
+
+#### Scenario: Unauthenticated credential change
+
+- **WHEN** a credential change is requested without the current credential
+- **THEN** the node rejects it and the stored credential is unchanged
+
+#### Scenario: Unauthenticated read
+
+- **WHEN** the configuration is requested without credentials
+- **THEN** the node returns it, excluding the Wi-Fi password and any recoverable form
+  of the management credential
+
+#### Scenario: Unauthenticated configuration change
+
+- **WHEN** a valid configuration change is submitted without credentials
+- **THEN** it is applied
 
 ### Requirement: The API and the USB console share one configuration model
 
@@ -61,18 +74,18 @@ and rebooting the node.
 
 #### Scenario: Read configuration
 
-- **WHEN** an authenticated client reads the configuration
+- **WHEN** a client reads the configuration
 - **THEN** the node returns its current configuration, excluding the management
   credential and the Wi-Fi password
 
 #### Scenario: Write configuration
 
-- **WHEN** an authenticated client writes a valid configuration change
+- **WHEN** a client writes a valid configuration change
 - **THEN** the change is validated, persisted, and reflected in a subsequent read
 
 #### Scenario: Reboot
 
-- **WHEN** an authenticated client requests a reboot
+- **WHEN** a client requests a reboot
 - **THEN** the node acknowledges the request and then restarts
 
 ### Requirement: A Wi-Fi change made over the network reverts if it does not work

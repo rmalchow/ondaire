@@ -44,15 +44,21 @@ static ens_config_t valid_config(void) {
 
 // --- config_validate: the credential rule (design D4) -----------------------
 
-static void test_validate_rejects_missing_credential(void) {
+// A credential is optional. An existing speaker reads back cred_iters == 0, and
+// renaming it must not fail for want of a password that guards nothing a rename can
+// reach — only firmware updates are gated (design D4).
+static void test_validate_accepts_no_credential(void) {
     ens_config_t c = valid_config();
     c.cred_iters = 0;                       // as an already-deployed node reads back
+    memset(c.cred_salt, 0, sizeof c.cred_salt);
+    memset(c.cred_hash, 0, sizeof c.cred_hash);
     const char *reason = NULL;
-    CHECK(!config_validate(&c, &reason), "config with no credential must not validate");
-    CHECK(reason && strstr(reason, "credential"), "reason should name the credential, got %s",
-          reason ? reason : "(null)");
+    CHECK(config_validate(&c, &reason), "a node with no credential must still save config: %s",
+          reason ? reason : "(no reason)");
 }
 
+// Optional, but not weak: a credential that IS set must meet the node's floor, or
+// the hash it stores is cheap to reverse and nothing about the node looks wrong.
 static void test_validate_rejects_weak_work_factor(void) {
     ens_config_t c = valid_config();
     c.cred_iters = 1;                       // a client trying to store a cheap hash
@@ -210,7 +216,7 @@ static void test_hex_decode(void) {
 
 int main(void) {
     struct { const char *name; void (*fn)(void); } tests[] = {
-        { "validate rejects a missing credential", test_validate_rejects_missing_credential },
+        { "validate accepts no credential", test_validate_accepts_no_credential },
         { "validate rejects a weak work factor", test_validate_rejects_weak_work_factor },
         { "validate accepts a configured credential", test_validate_accepts_a_configured_credential },
         { "validate rejects a colliding mgmt port", test_validate_rejects_colliding_mgmt_port },

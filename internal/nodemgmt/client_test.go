@@ -26,12 +26,17 @@ const testCred = "correct-horse-battery"
 func fakeNode(t *testing.T, h http.HandlerFunc) (*httptest.Server, Target) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, pass, ok := r.BasicAuth()
-		if !ok || pass != testCred {
-			w.Header().Set("WWW-Authenticate", `Basic realm="ondaire"`)
-			w.WriteHeader(http.StatusUnauthorized)
-			_, _ = w.Write([]byte(`{"ok":false,"err":"authentication required"}`))
-			return
+		// Mirrors esp32/main/mgmt.c: only the privileged verbs authenticate.
+		// /api/config and /api/reboot are open, at the same trust level as the
+		// control plane.
+		if r.URL.Path == "/api/credential" || r.URL.Path == "/api/update" {
+			_, pass, ok := r.BasicAuth()
+			if !ok || pass != testCred {
+				w.Header().Set("WWW-Authenticate", `Basic realm="ondaire"`)
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"ok":false,"err":"authentication required"}`))
+				return
+			}
 		}
 		h(w, r)
 	}))
@@ -56,7 +61,7 @@ func TestGetConfigAuthenticates(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true,"cfg":{"name":"kitchen","cred_set":true,"wifi_set":true}}`))
 	})
 
-	cfg, err := New().GetConfig(context.Background(), target, testCred)
+	cfg, err := New().GetConfig(context.Background(), target)
 	if err != nil {
 		t.Fatalf("GetConfig: %v", err)
 	}
@@ -74,19 +79,75 @@ func TestGetConfigAuthenticates(t *testing.T) {
 // arrive as the same error.
 func TestWrongCredentialIsDistinguishableFromUnreachable(t *testing.T) {
 	_, target := fakeNode(t, func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte(`{"ok":true,"cfg":{}}`))
+		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
 
-	_, err := New().GetConfig(context.Background(), target, "wrong-credential-x")
+	rot, err := NewRotation("a-brand-new-credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = New().SetCredential(context.Background(), target, "wrong-credential-x", rot)
 	if !errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("wrong credential: got %v, want ErrUnauthorized", err)
 	}
 
 	// Nothing listening: a port the test server is not on.
 	dead := Target{Addr: "127.0.0.1", Port: 1}
-	_, err = New().GetConfig(context.Background(), dead, testCred)
+	_, err = New().GetConfig(context.Background(), dead)
 	if err == nil || errors.Is(err, ErrUnauthorized) {
 		t.Fatalf("unreachable node: got %v, want a transport error distinct from ErrUnauthorized", err)
+	}
+}
+
+// Configuration and reboot need no credential at all — the same posture as the
+// control plane, which anyone on the LAN can already drive.
+func TestConfigAndRebootNeedNoCredential(t *testing.T) {
+	var seenAuth bool
+	_, target := fakeNode(t, func(w http.ResponseWriter, r *http.Request) {
+		if _, _, ok := r.BasicAuth(); ok {
+			seenAuth = true
+		}
+		_, _ = w.Write([]byte(`{"ok":true,"cfg":{"name":"kitchen"}}`))
+	})
+
+	c := New()
+	if _, err := c.GetConfig(context.Background(), target); err != nil {
+		t.Fatalf("GetConfig without a credential: %v", err)
+	}
+	if err := c.SetConfig(context.Background(), target, Config{"name": "hallway"}); err != nil {
+		t.Fatalf("SetConfig without a credential: %v", err)
+	}
+	if err := c.Reboot(context.Background(), target); err != nil {
+		t.Fatalf("Reboot without a credential: %v", err)
+	}
+	if seenAuth {
+		t.Fatal("an unauthenticated verb sent an Authorization header anyway")
+	}
+}
+
+// A node that has never been given a credential answers 409 to the privileged
+// verbs. That is not a wrong password and must not read as one: the fix is a USB
+// visit, not another guess.
+func TestNodeWithoutCredentialIsDistinctFromWrongPassword(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusConflict)
+		_, _ = w.Write([]byte(`{"ok":false,"err":"no management credential on this node"}`))
+	}))
+	t.Cleanup(srv.Close)
+	u, _ := url.Parse(srv.URL)
+	port, _ := strconv.Atoi(u.Port())
+	target := Target{Addr: u.Hostname(), Port: port}
+
+	rot, err := NewRotation("a-brand-new-credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	err = New().SetCredential(context.Background(), target, testCred, rot)
+	if !errors.Is(err, ErrNoCredentialOnNode) {
+		t.Fatalf("got %v, want ErrNoCredentialOnNode", err)
+	}
+	if errors.Is(err, ErrUnauthorized) {
+		t.Fatal("a node with no credential must not read as a wrong password")
 	}
 }
 
@@ -100,19 +161,22 @@ func TestMissingCredentialMakesNoRequest(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true,"cfg":{}}`))
 	})
 
-	_, err := New().GetConfig(context.Background(), target, "")
-	if !errors.Is(err, ErrNoCredential) {
+	rot, err := NewRotation("a-brand-new-credential")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := New().SetCredential(context.Background(), target, "", rot); !errors.Is(err, ErrNoCredential) {
 		t.Fatalf("got %v, want ErrNoCredential", err)
 	}
 	if hits != 0 {
-		t.Fatalf("an unauthenticated request reached the node (%d hits)", hits)
+		t.Fatalf("an unauthenticated request reached a privileged route (%d hits)", hits)
 	}
 }
 
 // A node with no credential runs no server and advertises mgmt=0. That is a healthy
 // node needing a USB visit, not a broken one, and the error says so.
 func TestNodeWithoutManagementAPI(t *testing.T) {
-	err := New().Reboot(context.Background(), Target{Addr: "192.0.2.10", Port: 0}, testCred)
+	err := New().Reboot(context.Background(), Target{Addr: "192.0.2.10", Port: 0})
 	if !errors.Is(err, ErrNoManagementAPI) {
 		t.Fatalf("got %v, want ErrNoManagementAPI", err)
 	}
@@ -127,7 +191,7 @@ func TestSetConfigSendsAPatch(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true}`))
 	})
 
-	if err := New().SetConfig(context.Background(), target, testCred, Config{"name": "hallway"}); err != nil {
+	if err := New().SetConfig(context.Background(), target, Config{"name": "hallway"}); err != nil {
 		t.Fatalf("SetConfig: %v", err)
 	}
 	cfg, _ := got["cfg"].(map[string]any)
@@ -147,7 +211,7 @@ func TestNodeErrorTextIsPreserved(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":false,"err":"mgmt_port collides with control_port"}`))
 	})
 
-	err := New().SetConfig(context.Background(), target, testCred, Config{"mgmt_port": 9300})
+	err := New().SetConfig(context.Background(), target, Config{"mgmt_port": 9300})
 	if err == nil || !strings.Contains(err.Error(), "collides with control_port") {
 		t.Fatalf("got %v, want the node's own reason", err)
 	}
@@ -238,15 +302,19 @@ func TestCredentialNeverAppearsInErrorsOrLogs(t *testing.T) {
 
 	// Every path that can produce an error: node error, wrong credential,
 	// unreachable, and a config read.
+	rot, err := NewRotation("a-brand-new-credential")
+	if err != nil {
+		t.Fatal(err)
+	}
 	var errs []error
-	_, err := c.GetConfig(context.Background(), target, testCred)
+	_, err = c.GetConfig(context.Background(), target)
 	errs = append(errs, err)
-	errs = append(errs, c.SetConfig(context.Background(), target, testCred, Config{"name": "x"}))
-	_, err = c.GetConfig(context.Background(), target, "wrong-credential-x")
+	errs = append(errs, c.SetConfig(context.Background(), target, Config{"name": "x"}))
+	errs = append(errs, c.SetCredential(context.Background(), target, testCred, rot))
+	errs = append(errs, c.SetCredential(context.Background(), target, "wrong-credential-x", rot))
+	_, err = c.GetConfig(context.Background(), dead)
 	errs = append(errs, err)
-	_, err = c.GetConfig(context.Background(), dead, testCred)
-	errs = append(errs, err)
-	errs = append(errs, c.Reboot(context.Background(), dead, testCred))
+	errs = append(errs, c.SetCredential(context.Background(), dead, testCred, rot))
 
 	for _, err := range errs {
 		if err == nil {
@@ -272,11 +340,16 @@ func TestClientRetainsNothing(t *testing.T) {
 		_, _ = w.Write([]byte(`{"ok":true,"cfg":{}}`))
 	})
 	c := New()
-	if _, err := c.GetConfig(context.Background(), target, testCred); err != nil {
+	rot, err := NewRotation("a-brand-new-credential")
+	if err != nil {
 		t.Fatal(err)
 	}
-	// A second call with no credential must fail rather than reuse the first one.
-	if _, err := c.GetConfig(context.Background(), target, ""); !errors.Is(err, ErrNoCredential) {
+	if err := c.SetCredential(context.Background(), target, testCred, rot); err != nil {
+		t.Fatal(err)
+	}
+	// A second privileged call with no credential must fail rather than reuse the
+	// first one.
+	if err := c.SetCredential(context.Background(), target, "", rot); !errors.Is(err, ErrNoCredential) {
 		t.Fatalf("got %v, want ErrNoCredential — the client remembered a credential", err)
 	}
 }

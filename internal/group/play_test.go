@@ -255,3 +255,49 @@ func TestPlayOpusUnavailableRejected(t *testing.T) {
 		return r.med.src.closed
 	}, "source closed")
 }
+
+func TestEnsureKeepsRunningSession(t *testing.T) {
+	self := idN(1)
+	r := newRig(self, 0, true)
+	r.cl.setSnap(soloSnap(self))
+	defer r.e.Close()
+
+	// idle → starts
+	if err := r.e.Ensure("spotify:"); err != nil {
+		t.Fatalf("Ensure idle: %v", err)
+	}
+	if got := r.srv.startCount(); got != 1 {
+		t.Fatalf("starts after idle Ensure = %d, want 1", got)
+	}
+	// same uri running → no new generation
+	if err := r.e.Ensure("spotify:"); err != nil {
+		t.Fatalf("Ensure running: %v", err)
+	}
+	if got := r.srv.startCount(); got != 1 {
+		t.Fatalf("Ensure on the running uri restarted the session (starts=%d)", got)
+	}
+	// paused → restarts (same as Play today)
+	if err := r.e.Pause(); err != nil {
+		t.Fatalf("Pause: %v", err)
+	}
+	if err := r.e.Ensure("spotify:"); err != nil {
+		t.Fatalf("Ensure paused: %v", err)
+	}
+	if got := r.srv.startCount(); got != 2 {
+		t.Fatalf("starts after Ensure on paused = %d, want 2", got)
+	}
+	// different uri → replaces
+	if err := r.e.Ensure("spotify:other"); err != nil {
+		t.Fatalf("Ensure other: %v", err)
+	}
+	if got := r.srv.startCount(); got != 3 {
+		t.Fatalf("starts after Ensure other uri = %d, want 3", got)
+	}
+	// Play keeps always-replace semantics
+	if err := r.e.Play("spotify:other"); err != nil {
+		t.Fatalf("Play: %v", err)
+	}
+	if got := r.srv.startCount(); got != 4 {
+		t.Fatalf("Play on the running uri did not replace (starts=%d)", got)
+	}
+}

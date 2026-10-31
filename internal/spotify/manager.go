@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"ondaire/internal/audio"
 	"ondaire/internal/contracts"
@@ -16,6 +17,9 @@ import (
 // package needn't import group.
 type Engine interface {
 	Play(uri string) error
+	// Ensure plays uri unless it is already the running, un-paused session (then
+	// the stream is kept) — used for every repeat "playing" event of an endpoint.
+	Ensure(uri string) error
 	Stop() error
 	RefreshPlayback()
 	// Follow/Unfollow drive THIS node's own player (D49) — used to (un)join the
@@ -53,7 +57,20 @@ type Manager struct {
 	usedPorts map[int]bool
 	active    string // endpoint id currently playing
 	hasActive bool
+
+	// Stop debounce: a paused/stopped event arms a grace timer instead of stopping
+	// the stream at once, so a stop/play blip around a skip (or a quick pause/
+	// resume) keeps the same stream. stopSeq invalidates a timer that already
+	// fired but has not yet taken mu.
+	grace      time.Duration
+	afterFunc  func(time.Duration, func()) (cancel func())
+	stopCancel func()
+	stopSeq    uint64
 }
+
+// stopGrace is how long a paused/stopped endpoint keeps its stream (carrying
+// silence — go-librespot writes nothing while paused) before it is torn down.
+const stopGrace = 3 * time.Second
 
 type managed struct {
 	ep     contracts.SpotifyEndpoint // zero value for the default endpoint
@@ -84,6 +101,11 @@ func NewManager(bin, dataDir, nodeName string, apiBase int, engine Engine, clust
 		nodeName:  nodeName,
 		bridges:   map[string]*managed{},
 		usedPorts: map[int]bool{},
+		grace:     stopGrace,
+		afterFunc: func(d time.Duration, f func()) func() {
+			t := time.AfterFunc(d, f)
+			return func() { t.Stop() }
+		},
 	}
 }
 
@@ -194,6 +216,7 @@ func (m *Manager) stopLocked(eid string) {
 	delete(m.usedPorts, mg.port)
 	if m.hasActive && m.active == eid {
 		m.hasActive = false
+		m.cancelStopLocked()
 	}
 }
 
@@ -231,6 +254,7 @@ func (m *Manager) Close() error {
 	m.bridges = map[string]*managed{}
 	m.usedPorts = map[int]bool{}
 	m.hasActive = false
+	m.cancelStopLocked()
 	m.started = false
 	return nil
 }
@@ -255,6 +279,7 @@ func (m *Manager) Deactivate(disconnect bool) {
 	}
 	mg := m.bridges[m.active]
 	m.hasActive = false
+	m.cancelStopLocked() // the user's own action wins over a pending grace stop
 	m.mu.Unlock()
 	if mg == nil {
 		return
@@ -277,17 +302,40 @@ func (m *Manager) onPlay(eid string) {
 		m.mu.Unlock()
 		return
 	}
+	m.cancelStopLocked() // a pending grace stop of this (or a previous) endpoint is moot
 	players := append([]id.ID(nil), mg.ep.Players...)
+	same := m.hasActive && m.active == eid
 	switching := m.hasActive && m.active != eid
 	m.active = eid
 	m.hasActive = true
 	m.mu.Unlock()
 
-	// The default endpoint preserves the legacy behavior: play to whatever group
-	// this node already masters, no regrouping. engine.Play stops any running
-	// session itself, so the default path is a plain (re)start.
+	uri := "spotify:" + eid
 	if eid == "" {
-		_ = m.engine.Play("spotify:")
+		uri = "spotify:"
+	}
+
+	// The endpoint that is already streaming moved to another track (go-librespot
+	// emits "playing" on every track change) or resumed within the grace period:
+	// keep the running stream — restarting it would throw away the audio already in
+	// flight (the cut-off song ending) and make every speaker re-prime (the gap).
+	// No regroup either: that ran when the endpoint started, and re-running it per
+	// track would undo speakers the user added/removed by hand meanwhile. Ensure
+	// still restarts if something else ended the session.
+	if same {
+		_ = m.engine.Ensure(uri)
+		m.engine.RefreshPlayback()
+		return
+	}
+
+	// The default endpoint preserves the legacy behavior: play to whatever group
+	// this node already masters, no regrouping.
+	if eid == "" {
+		if switching {
+			_ = m.engine.Play(uri) // replace the other endpoint's stream
+			return
+		}
+		_ = m.engine.Ensure(uri)
 		return
 	}
 
@@ -300,19 +348,45 @@ func (m *Manager) onPlay(eid string) {
 		_ = m.engine.Stop()
 	}
 	m.setGroupMembers(players)
-	_ = m.engine.Play("spotify:" + eid)
+	_ = m.engine.Ensure(uri)
 }
 
+// onStop debounces a paused/stopped/inactive event of the active endpoint: the
+// stream is kept for the grace period (silent — go-librespot writes nothing) and
+// only stopped if the endpoint has not resumed by then. A pause on the phone is
+// therefore instant to the ear; only the teardown waits.
 func (m *Manager) onStop(eid string) {
 	m.mu.Lock()
-	stop := m.hasActive && m.active == eid
-	if stop {
-		m.hasActive = false
+	defer m.mu.Unlock()
+	if !m.hasActive || m.active != eid || m.stopCancel != nil {
+		return
 	}
+	m.stopSeq++
+	seq := m.stopSeq
+	m.stopCancel = m.afterFunc(m.grace, func() { m.graceExpired(eid, seq) })
+}
+
+// graceExpired stops the stream of an endpoint that stayed paused for the whole
+// grace period — unless a later play/deactivate/stop superseded this timer.
+func (m *Manager) graceExpired(eid string, seq uint64) {
+	m.mu.Lock()
+	if seq != m.stopSeq || !m.hasActive || m.active != eid {
+		m.mu.Unlock()
+		return
+	}
+	m.stopCancel = nil
+	m.hasActive = false
 	m.mu.Unlock()
-	if stop {
-		_ = m.engine.Stop() // membership left intact ("stay grouped")
+	_ = m.engine.Stop() // membership left intact ("stay grouped")
+}
+
+// cancelStopLocked disarms a pending grace stop. Caller holds mu.
+func (m *Manager) cancelStopLocked() {
+	if m.stopCancel != nil {
+		m.stopCancel()
+		m.stopCancel = nil
 	}
+	m.stopSeq++
 }
 
 func (m *Manager) onMetadata(eid string) {

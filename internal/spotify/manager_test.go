@@ -3,6 +3,7 @@ package spotify
 import (
 	"sync"
 	"testing"
+	"time"
 
 	"ondaire/internal/contracts"
 	"ondaire/internal/id"
@@ -15,20 +16,35 @@ type fakeEngine struct {
 	refresh   int
 	follows   []id.ID
 	unfollows int
-	ops       []string // ordered log of "play:<uri>" / "stop"
+	ops       []string // ordered log of "play:<uri>" / "stop" (actual stream starts/stops)
+	running   string   // uri of the running session ("" idle) — Ensure is a no-op on it
 }
 
+// Play always starts a new stream (a new generation in the real engine).
 func (f *fakeEngine) Play(uri string) error {
 	f.mu.Lock()
 	f.plays = append(f.plays, uri)
 	f.ops = append(f.ops, "play:"+uri)
+	f.running = uri
 	f.mu.Unlock()
 	return nil
+}
+
+// Ensure starts a stream only when uri isn't already running.
+func (f *fakeEngine) Ensure(uri string) error {
+	f.mu.Lock()
+	running := f.running == uri
+	f.mu.Unlock()
+	if running {
+		return nil
+	}
+	return f.Play(uri)
 }
 func (f *fakeEngine) Stop() error {
 	f.mu.Lock()
 	f.stops++
 	f.ops = append(f.ops, "stop")
+	f.running = ""
 	f.mu.Unlock()
 	return nil
 }
@@ -60,9 +76,41 @@ func (f *fakeCl) AssignPlaybackNode(node, target id.ID) bool {
 func mkID(n byte) id.ID { var x id.ID; x[15] = n; return x }
 
 func newTestMgr(eng *fakeEngine, cl *fakeCl) *Manager {
+	m, _ := newTimedMgr(eng, cl)
+	return m
+}
+
+// manualTimers replaces the grace timer: armed callbacks run only when fired.
+type manualTimers struct {
+	pending []*manualTimer
+}
+
+type manualTimer struct {
+	f         func()
+	cancelled bool
+}
+
+// fireAll runs every armed, uncancelled timer (the grace period elapsing).
+func (mt *manualTimers) fireAll() {
+	p := mt.pending
+	mt.pending = nil
+	for _, t := range p {
+		if !t.cancelled {
+			t.f()
+		}
+	}
+}
+
+func newTimedMgr(eng *fakeEngine, cl *fakeCl) (*Manager, *manualTimers) {
 	m := NewManager("/bin/true", t1Dir, "lr", 0, eng, cl, nil)
 	m.started = true
-	return m
+	mt := &manualTimers{}
+	m.afterFunc = func(_ time.Duration, f func()) func() {
+		t := &manualTimer{f: f}
+		mt.pending = append(mt.pending, t)
+		return func() { t.cancelled = true }
+	}
+	return m, mt
 }
 
 const t1Dir = "/tmp/ondaire-spotify-test" // unused at the orchestration layer (no real bridges)
@@ -165,7 +213,7 @@ func TestSwitchEndpointCleanHandoff(t *testing.T) {
 	self, p := mkID(1), mkID(2)
 	cl := &fakeCl{self: self, snap: contracts.Snapshot{Nodes: []contracts.NodeView{{ID: p, PlaybackNode: true}}}}
 	eng := &fakeEngine{}
-	m := newTestMgr(eng, cl)
+	m, mt := newTimedMgr(eng, cl)
 	m.bridges["a"] = &managed{ep: contracts.SpotifyEndpoint{ID: "a", Players: []id.ID{p}}}
 	m.bridges["b"] = &managed{ep: contracts.SpotifyEndpoint{ID: "b", Players: []id.ID{p}}}
 
@@ -182,7 +230,11 @@ func TestSwitchEndpointCleanHandoff(t *testing.T) {
 	if eng.stops != 1 {
 		t.Fatalf("stale onStop stopped the active endpoint: stops=%d, want 1", eng.stops)
 	}
-	m.onStop("b") // active → stop
+	m.onStop("b") // active → stop once the grace period elapses
+	if eng.stops != 1 {
+		t.Fatalf("active onStop stopped before the grace period: stops=%d", eng.stops)
+	}
+	mt.fireAll()
 	if eng.stops != 2 {
 		t.Fatalf("active onStop did not stop: stops=%d, want 2", eng.stops)
 	}
@@ -211,5 +263,116 @@ func TestDeviceName(t *testing.T) {
 	}
 	if got := m.deviceName("kitchen", "Kitchen"); got != "ondaire lr: Kitchen" {
 		t.Fatalf("preset device = %q", got)
+	}
+}
+
+// go-librespot emits "playing" on every track change. A repeat for the endpoint
+// that is already streaming must keep the stream (no new Play, no Stop, no
+// regroup) and only refresh the now-playing record.
+func TestTrackChangeKeepsStream(t *testing.T) {
+	self, p := mkID(1), mkID(2)
+	cl := &fakeCl{self: self, snap: contracts.Snapshot{Nodes: []contracts.NodeView{{ID: p, PlaybackNode: true}}}}
+	eng := &fakeEngine{}
+	m := newTestMgr(eng, cl)
+	m.bridges["k"] = &managed{ep: contracts.SpotifyEndpoint{ID: "k", Players: []id.ID{p}}}
+	m.bridges[""] = &managed{}
+
+	m.onPlay("k")
+	assigns := len(cl.assigns)
+	for i := 0; i < 5; i++ {
+		m.onPlay("k") // next track
+	}
+	if len(eng.plays) != 1 || eng.stops != 0 {
+		t.Fatalf("track changes restarted the stream: ops=%v", eng.ops)
+	}
+	if len(cl.assigns) != assigns {
+		t.Fatalf("track change regrouped: %d → %d assigns", assigns, len(cl.assigns))
+	}
+	if eng.refresh != 5 {
+		t.Fatalf("refresh=%d, want 5 (one per track change)", eng.refresh)
+	}
+
+	// Same for the default endpoint.
+	eng2 := &fakeEngine{}
+	m2 := newTestMgr(eng2, &fakeCl{self: self})
+	m2.bridges[""] = &managed{}
+	m2.onPlay("")
+	m2.onPlay("")
+	m2.onPlay("")
+	if len(eng2.plays) != 1 {
+		t.Fatalf("default endpoint restarted per track: ops=%v", eng2.ops)
+	}
+}
+
+// If something else ended the session while the endpoint stayed active, the next
+// "playing" restarts it (Ensure, not a blind no-op).
+func TestTrackChangeRestartsIfSessionGone(t *testing.T) {
+	eng := &fakeEngine{}
+	m := newTestMgr(eng, &fakeCl{self: mkID(1)})
+	m.bridges[""] = &managed{}
+	m.onPlay("")
+	eng.running = "" // engine session ended out from under the manager
+	m.onPlay("")
+	if len(eng.plays) != 2 {
+		t.Fatalf("plays=%v, want a restart", eng.plays)
+	}
+}
+
+// A stop/play blip within the grace period keeps the stream.
+func TestStopThenPlayWithinGraceKeepsStream(t *testing.T) {
+	eng := &fakeEngine{}
+	m, mt := newTimedMgr(eng, &fakeCl{self: mkID(1)})
+	m.bridges[""] = &managed{}
+
+	m.onPlay("")
+	m.onStop("") // e.g. paused around a skip
+	m.onPlay("") // resumed within grace
+	mt.fireAll() // the cancelled timer must not stop anything
+	if eng.stops != 0 || len(eng.plays) != 1 {
+		t.Fatalf("blip restarted the stream: ops=%v", eng.ops)
+	}
+}
+
+// A real pause stops the stream once the grace period elapses; a resume after
+// that starts a fresh stream.
+func TestPauseStopsAfterGrace(t *testing.T) {
+	eng := &fakeEngine{}
+	m, mt := newTimedMgr(eng, &fakeCl{self: mkID(1)})
+	m.bridges[""] = &managed{}
+
+	m.onPlay("")
+	m.onStop("")
+	m.onStop("") // repeated stop events arm only one timer
+	if eng.stops != 0 {
+		t.Fatalf("stopped before grace elapsed")
+	}
+	if len(mt.pending) != 1 {
+		t.Fatalf("armed %d timers, want 1", len(mt.pending))
+	}
+	mt.fireAll()
+	if eng.stops != 1 {
+		t.Fatalf("stops=%d after grace, want 1", eng.stops)
+	}
+	m.onPlay("")
+	if len(eng.plays) != 2 {
+		t.Fatalf("resume after grace should start a new stream: ops=%v", eng.ops)
+	}
+}
+
+// The user's own action (Deactivate on source switch / Stop) during the grace
+// period cancels the pending stop — it must not stop the source just selected.
+func TestDeactivateCancelsGraceStop(t *testing.T) {
+	eng := &fakeEngine{}
+	m, mt := newTimedMgr(eng, &fakeCl{self: mkID(1)})
+	// A real bridge is needed only for Deactivate's player command; point it at a
+	// closed port so the command fails fast (logged at debug, ignored).
+	m.bridges[""] = &managed{bridge: &Bridge{cfg: Config{APIPort: 1}}}
+
+	m.onPlay("")
+	m.onStop("")
+	m.Deactivate(false)
+	mt.fireAll()
+	if eng.stops != 0 {
+		t.Fatalf("grace stop fired after Deactivate: stops=%d", eng.stops)
 	}
 }

@@ -53,8 +53,9 @@ type session struct {
 	done chan struct{} // closed when run() exits
 	once sync.Once     // guards stop close
 
-	onEnd func(s *session, reason endReason) // engine callback (clears status on EOF)
-	now   func() time.Time
+	onEnd     func(s *session, reason endReason) // engine callback (clears status on EOF)
+	now       func() time.Time
+	nowMaster func() int64 // master clock (ns): schedules release + late-frame discard; nil → one frame per tick
 }
 
 // encBox wraps an OpusEncoder so it can be stored in an atomic.Pointer (the
@@ -81,13 +82,21 @@ func (s *session) setEnc(enc OpusEncoder) (prev OpusEncoder) {
 	return nil
 }
 
-// run is the release loop (§8.2). One frame per 20 ms tick:
+// run is the release loop (§8.2). Each 20 ms tick it releases every frame that is
+// DUE by the master clock (at least one):
 //   - read a frame via src.ReadFrame(buf). A live source never EOFs and self-
 //     silences on underflow (D30), so nil always means "publish this frame".
 //     A pull source returns io.EOF after its last frame → enter drain.
 //   - opus: encode the PCM frame; the payload published is the opus packet.
-//   - stamp pts = startMaster + seq*FrameNanos and ReleaseFrame; the server
-//     stamps seq itself, so seq here is just the local frame index.
+//   - stamp pts = startMaster + idx*FrameNanos and ReleaseFrame; the server
+//     stamps seq itself, so idx here is just the local frame index.
+//
+// Scheduling is by the clock, not by ticks received: time.Ticker drops ticks
+// while a read stalls (slow file open, live underflow), and counting ticks would
+// leave every later frame permanently closer to its pts — each stall eating the
+// speakers' headroom until frames arrive late. Instead, after a stall the loop
+// releases the frames it owes (capped per tick), and frames that could no longer
+// reach a speaker before pts+bufferMs are read and discarded (never a new gen).
 //
 // On pull EOF the loop does NOT cut instantly: it keeps ticking (no more reads/
 // publishes) until lead+bufferMs has elapsed so the already-released tail plays
@@ -132,34 +141,91 @@ func (s *session) run() {
 			continue
 		}
 
-		err := s.src.ReadFrame(buf)
-		if err == io.EOF {
-			// Pull source ended. Drain the already-released lead+buffer tail.
-			draining = true
-			tail := time.Duration(s.leadMs+s.bufferMs) * time.Millisecond
-			drainUntil = s.now().Add(tail)
-			continue
-		}
-		if err != nil {
-			s.onEnd(s, endStop)
-			return
-		}
-
-		payload := buf
-		if enc := s.loadEnc(); enc != nil {
-			pkt, eerr := enc.Encode(buf)
-			if eerr != nil {
+		n := s.framesDue(idx)
+		for i := int64(0); i < n; i++ {
+			// The first frame of a tick may wait briefly for a live source (that
+			// wait lets a slightly-late frame be real audio); catch-up frames
+			// must not, or each owed frame would cost a full period again.
+			var err error
+			if nb, ok := s.src.(NonBlockingReader); ok && i > 0 {
+				err = nb.ReadFrameNow(buf)
+			} else {
+				err = s.src.ReadFrame(buf)
+			}
+			if err == io.EOF {
+				// Pull source ended. Drain the already-released lead+buffer tail.
+				draining = true
+				tail := time.Duration(s.leadMs+s.bufferMs) * time.Millisecond
+				drainUntil = s.now().Add(tail)
+				break
+			}
+			if err != nil {
 				s.onEnd(s, endStop)
 				return
 			}
-			// Copy: Encode aliases the encoder's reused buffer (D33).
-			payload = append([]byte(nil), pkt...)
-		}
 
-		pts := s.startMaster.Load() + idx*stream.FrameNanos
-		s.srv.ReleaseFrame(pts, payload)
-		idx++
+			pts := s.startMaster.Load() + idx*stream.FrameNanos
+			idx++
+			if s.tooLate(pts) {
+				continue // no speaker can play it any more; keep the source on the clock
+			}
+
+			payload := buf
+			if enc := s.loadEnc(); enc != nil {
+				pkt, eerr := enc.Encode(buf)
+				if eerr != nil {
+					s.onEnd(s, endStop)
+					return
+				}
+				// Copy: Encode aliases the encoder's reused buffer (D33).
+				payload = append([]byte(nil), pkt...)
+			}
+			s.srv.ReleaseFrame(pts, payload)
+		}
 	}
+}
+
+// framesDue returns how many frames to read this tick: the number the master
+// clock says are owed (frame idx is due at startMaster − lead + idx·FrameNanos),
+// at least one (so pacing never falls below one frame per tick), and at most
+// maxBurst (so one huge stall cannot flood the network in a single tick).
+func (s *session) framesDue(idx int64) int64 {
+	if s.nowMaster == nil {
+		return 1
+	}
+	releaseAnchor := s.startMaster.Load() - int64(s.leadMs)*1_000_000
+	elapsed := s.nowMaster() - releaseAnchor
+	if elapsed < 0 {
+		return 1
+	}
+	n := elapsed/stream.FrameNanos + 1 - idx
+	if n < 1 {
+		return 1
+	}
+	if m := s.maxBurst(); n > m {
+		return m
+	}
+	return n
+}
+
+// maxBurst is the per-tick read cap: one headroom's worth (lead + bufferMs) of
+// frames, minimum 2.
+func (s *session) maxBurst() int64 {
+	m := int64(s.leadMs+s.bufferMs) * 1_000_000 / stream.FrameNanos
+	if m < 2 {
+		m = 2
+	}
+	return m
+}
+
+// tooLate reports whether a frame with this pts can no longer reach any speaker
+// in time: speakers play pts at pts+bufferMs and drop anything later, so with a
+// one-frame network margin it is dead once pts+bufferMs < now+FrameNanos.
+func (s *session) tooLate(pts int64) bool {
+	if s.nowMaster == nil {
+		return false
+	}
+	return pts+int64(s.bufferMs)*1_000_000 < s.nowMaster()+stream.FrameNanos
 }
 
 // halt closes stop once and waits for done. MUST be called without e.mu held

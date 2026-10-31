@@ -45,6 +45,14 @@ type MediaSource interface {
 	Close() error
 }
 
+// NonBlockingReader is an optional MediaSource capability for LIVE sources: like
+// ReadFrame but never waits — it returns silence at once when nothing is buffered.
+// The release loop uses it for catch-up frames after a stall, where waiting a
+// frame period per owed frame would make catching up impossible.
+type NonBlockingReader interface {
+	ReadFrameNow(dst []byte) error
+}
+
 // MetadataSource is the optional now-playing channel (D57): a MediaSource that can
 // describe the current track implements it. playbackRecord type-asserts the active
 // source and folds the result into the replicated Playback record. Sources without

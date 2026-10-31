@@ -31,6 +31,21 @@ func (e *Engine) Play(uri string) error {
 	return e.installSession(uri, src)
 }
 
+// Ensure plays uri unless it is ALREADY the running, un-paused session — then it
+// is a no-op and the stream (its generation, the members' buffers) is kept. For
+// automation that re-asserts "this source should be playing" on every event (the
+// Spotify bridge fires one per track change). Play keeps its always-replace
+// meaning for user actions: re-clicking a stalled radio station reconnects it.
+func (e *Engine) Ensure(uri string) error {
+	e.mu.Lock()
+	running := e.sess != nil && e.sess.uri == uri && !e.sess.paused.Load()
+	e.mu.Unlock()
+	if running {
+		return nil
+	}
+	return e.Play(uri)
+}
+
 // Enqueue appends uris to the END of the file-source queue. On a live queue
 // session they are appended; otherwise (idle, or a non-file source playing) a
 // fresh queue session starts and begins playing at once (the first add to an idle
@@ -153,7 +168,7 @@ func (e *Engine) playFile(uri string) error {
 // startQueue opens the first item (validating it, so a bad file surfaces as an
 // error) and installs a gapless queue session over items. items must be non-empty.
 func (e *Engine) startQueue(items []contracts.QueueItem) error {
-	qs := newQueueSource(items, e.p.Media.Open, e.RefreshPlayback)
+	qs := newQueueSource(items, e.p.Media.Open, e.RefreshPlayback).async()
 	if err := qs.prime(); err != nil {
 		e.log.Warn("source open failed", "uri", items[0].URI, "scheme", uriScheme(items[0].URI), "err", err)
 		return err
@@ -289,6 +304,7 @@ func (e *Engine) installSession(uri string, src MediaSource) error {
 		done:        make(chan struct{}),
 		onEnd:       e.onSessionEnd,
 		now:         e.now,
+		nowMaster:   e.nowMaster,
 	}
 	sess.startMaster.Store(startMaster + int64(e.p.LeadMs)*1_000_000)
 	sess.gen.Store(gen)

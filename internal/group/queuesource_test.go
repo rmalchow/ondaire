@@ -184,15 +184,17 @@ func TestQueuePlayUpcomingStaleGuardNoop(t *testing.T) {
 }
 
 func TestQueueSeekRepositionsCurrent(t *testing.T) {
-	var cur *qSeekableSrc
+	opened := map[string]*qSeekableSrc{} // by uri: "b" is pre-opened by the preparer
 	open := func(uri string) (MediaSource, error) {
-		cur = &qSeekableSrc{qFrameSrc: qFrameSrc{n: 1_000_000}}
-		return cur, nil
+		s := &qSeekableSrc{qFrameSrc: qFrameSrc{n: 1_000_000}}
+		opened[uri] = s
+		return s, nil
 	}
 	q := newQueueSource([]contracts.QueueItem{item("a"), item("b")}, open, nil)
 	if err := q.prime(); err != nil {
 		t.Fatal(err)
 	}
+	cur := opened["a"]
 	buf := make([]byte, stream.FrameBytes)
 	_ = q.ReadFrame(buf) // playing "a"
 	rev0 := q.QueueRev()

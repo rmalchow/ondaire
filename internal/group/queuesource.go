@@ -9,28 +9,45 @@ import (
 )
 
 // queueSource plays an ordered list of media URIs as ONE continuous session
-// (gapless): it opens the current item, and when that inner source hits io.EOF it
-// transparently closes it and opens the next, returning frames the whole way —
-// so the session generation never changes, members never re-subscribe, and the
-// source server streams without a break. The outer io.EOF (which ends the
-// session, §8.6) is returned only when the queue is exhausted.
+// (gapless): when the current item ends it swaps in the next one and keeps
+// returning frames — so the session generation never changes, members never
+// re-subscribe, and the source server streams without a break. The outer io.EOF
+// (which ends the session, §8.6) is returned only when the queue is exhausted.
+//
+// Opening a file (header, decoder, resampler) can take hundreds of ms on slow
+// storage, so it never happens on the release goroutine: a preparer opens the
+// NEXT item (items[cur+1]) ahead of time, off-lock, and ReadFrame swaps the
+// prepared source in when it is needed. Every move to another track — end of
+// track, Next, PlayNow, PlayUpcoming — is the same operation: place the target at
+// cur+1 and set switchPending. While the target is still opening the current
+// track keeps playing (skip) or silence is returned (the current track already
+// ended); ReadFrame never waits.
 //
 // It is the source for FILE-source playback (the queue is a file-source concept);
 // http/input/spotify still play as single, non-queued sources.
 //
 // Concurrency: ReadFrame runs on the engine's release goroutine; the mutators
 // (Append/PlayNow/Next/RemoveUpcoming) and Now() are called from API + heartbeat
-// goroutines. All state is guarded by mu. onChange (the track-boundary re-publish
-// hook) is invoked WITHOUT mu held so the engine's re-publish — which calls back
-// into Now() — cannot self-deadlock.
+// goroutines; the preparer runs on its own goroutine (or inline, see spawn). All
+// state is guarded by mu; open is always called WITHOUT mu. onChange (the
+// track-boundary re-publish hook) is invoked WITHOUT mu held so the engine's
+// re-publish — which calls back into Now() — cannot self-deadlock.
 type queueSource struct {
 	mu    sync.Mutex
-	items []contracts.QueueItem // full playlist (current + upcoming)
-	cur   int                   // index of the current item; -1 before the first open
-	inner MediaSource           // open source for items[cur], or nil when (re)open is pending
+	items []contracts.QueueItem // full playlist: played history, current, upcoming
+	cur   int                   // index of the current item; -1 before prime
+	inner MediaSource           // open source for items[cur], or nil (ended / not yet open)
 
-	pendingAdvance bool // Next()/skip: drop current, move to cur+1
-	pendingReopen  bool // PlayNow(): current slot replaced, reopen it in place
+	switchPending bool // move to items[cur+1] as soon as it is prepared
+
+	// Preparer state: at most one open in flight, at most one prepared source.
+	prep     MediaSource  // opened source for prepURI (nil when none / failed)
+	prepURI  string       // URI prep (or prepErr) belongs to; "" when nothing prepared
+	prepErr  error        // the open of prepURI failed
+	busyURI  string       // URI being opened right now; "" when idle
+	closed   bool         // Close ran: the preparer discards its result
+	spawn    func(func()) // runs a preparation; nil → inline (deterministic, tests)
+	prepWait sync.WaitGroup
 
 	framesInCur int64 // frames emitted from the current item (per-track position)
 	rev         int64 // monotonic change counter (bumped on any queue mutation / track advance)
@@ -41,62 +58,90 @@ type queueSource struct {
 
 // newQueueSource builds a queue source seeded with items (at least one). open is
 // the per-item source factory; onChange is fired (off-lock) whenever the playing
-// track changes so the engine can re-publish promptly.
+// track changes so the engine can re-publish promptly. Preparation runs inline
+// until async() is called (the engine does; unit tests stay synchronous).
 func newQueueSource(items []contracts.QueueItem, open func(string) (MediaSource, error), onChange func()) *queueSource {
 	return &queueSource{
 		items:    cloneItems(items),
-		cur:      -1, // first ReadFrame advances to 0
+		cur:      -1,
 		open:     open,
 		onChange: onChange,
 	}
 }
 
+// async makes the preparer run on its own goroutine so a slow open never blocks
+// the caller (the release loop, or an API request holding the engine lock).
+func (q *queueSource) async() *queueSource {
+	q.spawn = func(f func()) { go f() }
+	return q
+}
+
 // prime eagerly opens the first item so a bad first file surfaces as an error at
-// Play time (rather than silently EOF-ing). The opened inner is reused by the
-// first ReadFrame. items must be non-empty.
+// Play time (rather than silently EOF-ing), then starts preparing the second.
+// items must be non-empty.
 func (q *queueSource) prime() error {
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.cur = 0
 	src, err := q.open(q.items[0].URI)
 	if err != nil {
-		q.cur = -1
 		return err
 	}
+	q.mu.Lock()
+	q.cur = 0
 	q.inner = src
 	q.framesInCur = 0
+	q.mu.Unlock()
+	q.kick()
 	return nil
 }
 
-// ReadFrame fills dst with the next canonical frame, rolling from one queued item
-// to the next across inner EOFs. Returns io.EOF only when the queue is exhausted.
+// ReadFrame fills dst with the next canonical frame. It returns io.EOF only when
+// the queue is exhausted; it never blocks on opening a file.
 func (q *queueSource) ReadFrame(dst []byte) error {
 	q.mu.Lock()
 	changed := false
 	for {
-		if q.pendingAdvance {
-			q.pendingAdvance = false
-			q.closeInnerLocked()
-			q.cur++
-		}
-		if q.pendingReopen {
-			q.pendingReopen = false
-			q.closeInnerLocked()
-		}
-		if q.inner == nil {
-			if !q.openCurrentLocked() {
+		if q.switchPending || q.inner == nil {
+			if q.cur+1 >= len(q.items) {
+				q.closeInnerLocked()
 				q.mu.Unlock()
 				return io.EOF // queue exhausted
 			}
-			changed = true
-			q.rev++ // track advanced: the upcoming list shifted
+			next := q.items[q.cur+1].URI
+			if q.prepURI == next && q.prepErr != nil {
+				// Unplayable (deleted/corrupt): drop it and try the one after.
+				q.items = append(q.items[:q.cur+1], q.items[q.cur+2:]...)
+				q.clearPrepLocked()
+				q.rev++
+				q.switchPending = true
+				continue
+			}
+			if q.prepURI == next && q.prep != nil {
+				q.closeInnerLocked()
+				q.inner = q.prep
+				q.prep, q.prepURI = nil, ""
+				q.cur++
+				q.switchPending = false
+				q.framesInCur = 0
+				q.rev++ // track advanced: the upcoming list shifted
+				changed = true
+			} else {
+				q.switchPending = true // target still opening
+			}
+		}
+
+		if q.inner == nil {
+			// Current track ended and the next one isn't open yet: hold the
+			// stream with silence rather than stall the release loop.
+			q.mu.Unlock()
+			q.kick()
+			fillSilence(dst)
+			return nil
 		}
 
 		err := q.inner.ReadFrame(dst)
 		if err == io.EOF {
 			q.closeInnerLocked()
-			q.cur++
-			continue // open the next item
+			q.switchPending = true
+			continue // swap in the next item (or wait for it)
 		}
 		if err != nil {
 			q.mu.Unlock()
@@ -104,30 +149,66 @@ func (q *queueSource) ReadFrame(dst []byte) error {
 		}
 		q.framesInCur++
 		q.mu.Unlock()
-		if changed && q.onChange != nil {
-			q.onChange()
+		if changed {
+			q.kick() // prepare the item after the new current one
+			if q.onChange != nil {
+				q.onChange()
+			}
 		}
 		return nil
 	}
 }
 
-// openCurrentLocked opens items[cur], skipping any item that fails to open (a
-// deleted/corrupt file is dropped rather than ending the whole queue). Returns
-// false when cur runs past the end (exhausted). Caller holds mu.
-func (q *queueSource) openCurrentLocked() bool {
-	for q.cur < len(q.items) {
-		if q.cur < 0 {
-			q.cur = 0
-		}
-		src, err := q.open(q.items[q.cur].URI)
-		if err == nil {
-			q.inner = src
-			q.framesInCur = 0
-			return true
-		}
-		q.cur++ // unplayable item: skip to the next
+// kick starts preparing items[cur+1] when it is neither prepared nor being
+// opened and no other open is in flight (the in-flight one re-kicks on finish).
+// Must be called WITHOUT mu.
+func (q *queueSource) kick() {
+	q.mu.Lock()
+	if q.closed || q.busyURI != "" || q.cur < 0 || q.cur+1 >= len(q.items) {
+		q.mu.Unlock()
+		return
 	}
-	return false
+	uri := q.items[q.cur+1].URI
+	if q.prepURI == uri {
+		q.mu.Unlock()
+		return // already prepared (or known unplayable)
+	}
+	q.clearPrepLocked() // stale: the next item changed
+	q.busyURI = uri
+	q.prepWait.Add(1)
+	spawn := q.spawn
+	q.mu.Unlock()
+
+	run := func() {
+		defer q.prepWait.Done()
+		src, err := q.open(uri)
+		q.mu.Lock()
+		q.busyURI = ""
+		if q.closed {
+			q.mu.Unlock()
+			if src != nil {
+				_ = src.Close()
+			}
+			return
+		}
+		q.clearPrepLocked()
+		q.prepURI, q.prep, q.prepErr = uri, src, err
+		q.mu.Unlock()
+		q.kick() // the next item may have changed while we were opening
+	}
+	if spawn == nil {
+		run()
+		return
+	}
+	spawn(run)
+}
+
+// clearPrepLocked closes and forgets the prepared source. Caller holds mu.
+func (q *queueSource) clearPrepLocked() {
+	if q.prep != nil {
+		_ = q.prep.Close()
+	}
+	q.prep, q.prepURI, q.prepErr = nil, "", nil
 }
 
 func (q *queueSource) closeInnerLocked() {
@@ -140,11 +221,15 @@ func (q *queueSource) closeInnerLocked() {
 // Live reports pull pacing (a file queue is EOF-terminated, never live).
 func (q *queueSource) Live() bool { return false }
 
-// Close releases the open inner source.
+// Close releases the open inner source and any prepared one, and waits for an
+// in-flight preparation to finish (it closes its own result).
 func (q *queueSource) Close() error {
 	q.mu.Lock()
-	defer q.mu.Unlock()
+	q.closed = true
 	q.closeInnerLocked()
+	q.clearPrepLocked()
+	q.mu.Unlock()
+	q.prepWait.Wait()
 	return nil
 }
 
@@ -188,63 +273,71 @@ func (q *queueSource) Metadata() (contracts.TrackMetadata, bool) {
 // Append adds items to the END of the queue (the [+] button).
 func (q *queueSource) Append(items []contracts.QueueItem) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	q.items = append(q.items, cloneItems(items)...)
+	q.rev++
+	q.mu.Unlock()
+	q.kick()
+}
+
+// insertNextLocked places item at cur+1 and requests a switch to it. Caller holds mu.
+func (q *queueSource) insertNextLocked(item contracts.QueueItem) {
+	if q.cur >= len(q.items) {
+		q.cur = len(q.items) - 1
+	}
+	at := q.cur + 1
+	q.items = append(q.items, contracts.QueueItem{})
+	copy(q.items[at+1:], q.items[at:])
+	q.items[at] = item
+	q.switchPending = true
 	q.rev++
 }
 
-// PlayNow replaces the currently-playing track with item (the old one is dropped,
-// NOT requeued) and reopens in place — a gapless front-switch. Upcoming items are
-// preserved. When nothing is currently playing (cur out of range) it appends and
-// skips to the new item.
+// PlayNow plays item now in place of the current track (the old one is dropped,
+// NOT requeued) — a gapless front-switch. Upcoming items are preserved. The
+// current track keeps playing until item is open.
 func (q *queueSource) PlayNow(item contracts.QueueItem) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
-	if q.cur < 0 || q.cur >= len(q.items) {
-		q.items = append(q.items, item)
-		q.pendingAdvance = true
-		q.rev++
-		return
-	}
-	q.items[q.cur] = item
-	q.pendingReopen = true
-	q.rev++
+	q.insertNextLocked(item)
+	q.mu.Unlock()
+	q.kick()
 }
 
 // PlayUpcoming promotes the upcoming item at index (0 == the next track) to play
-// now: the current track is dropped (NOT requeued), the promoted item takes the
-// current slot and reopens in place (a gapless front-switch), and it is removed
-// from its upcoming position. uriGuard, when non-empty, must match the promoted
-// item's URI — a guard against index races with concurrent snapshot updates.
-// No-op on a stale index/guard or when nothing is currently playing.
+// now: the current track is dropped (NOT requeued) and the promoted item leaves
+// its upcoming slot and plays next — a gapless front-switch once it is open.
+// uriGuard, when non-empty, must match the promoted item's URI — a guard against
+// index races with concurrent snapshot updates. No-op on a stale index/guard or
+// when nothing is currently playing.
 func (q *queueSource) PlayUpcoming(index int, uriGuard string) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	if q.cur < 0 || q.cur >= len(q.items) {
+		q.mu.Unlock()
 		return
 	}
 	abs := q.cur + 1 + index
 	if abs <= q.cur || abs >= len(q.items) {
+		q.mu.Unlock()
 		return
 	}
 	if uriGuard != "" && q.items[abs].URI != uriGuard {
+		q.mu.Unlock()
 		return
 	}
 	item := q.items[abs]
-	// abs > cur, so removing it leaves cur's index intact.
 	q.items = append(q.items[:abs], q.items[abs+1:]...)
-	q.items[q.cur] = item
-	q.pendingReopen = true
-	q.rev++
+	q.insertNextLocked(item)
+	q.mu.Unlock()
+	q.kick()
 }
 
 // Next skips to the next upcoming item (the Next button). When none remain the
 // next ReadFrame returns io.EOF and the session ends.
 func (q *queueSource) Next() {
 	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.pendingAdvance = true
+	q.switchPending = true
 	q.rev++
+	q.mu.Unlock()
+	q.kick()
 }
 
 // RemoveUpcoming removes the upcoming item at index (0 == the next track). uriGuard,
@@ -252,16 +345,15 @@ func (q *queueSource) Next() {
 // concurrent snapshot updates. No-op on a stale index/guard.
 func (q *queueSource) RemoveUpcoming(index int, uriGuard string) {
 	q.mu.Lock()
-	defer q.mu.Unlock()
 	abs := q.cur + 1 + index
-	if abs <= q.cur || abs >= len(q.items) {
-		return
-	}
-	if uriGuard != "" && q.items[abs].URI != uriGuard {
+	if abs <= q.cur || abs >= len(q.items) || (uriGuard != "" && q.items[abs].URI != uriGuard) {
+		q.mu.Unlock()
 		return
 	}
 	q.items = append(q.items[:abs], q.items[abs+1:]...)
 	q.rev++
+	q.mu.Unlock()
+	q.kick()
 }
 
 // Seek repositions the CURRENTLY-PLAYING item to sec (seconds) when its source
@@ -314,4 +406,9 @@ func cloneItems(items []contracts.QueueItem) []contracts.QueueItem {
 		return nil
 	}
 	return append([]contracts.QueueItem(nil), items...)
+}
+
+// fillSilence zeroes one canonical frame.
+func fillSilence(dst []byte) {
+	clear(dst[:stream.FrameBytes])
 }

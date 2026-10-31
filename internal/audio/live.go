@@ -110,6 +110,32 @@ func (lr *liveReader) ReadFrame(dst []byte) error {
 	}
 }
 
+// ReadFrameNow is ReadFrame without the one-frame wait: a buffered frame, or
+// silence immediately. The release loop uses it for catch-up frames after a
+// stall, where waiting per owed frame would keep it permanently behind.
+func (lr *liveReader) ReadFrameNow(dst []byte) error {
+	select {
+	case <-lr.closed:
+		return io.EOF
+	default:
+	}
+	select {
+	case f, ok := <-lr.frames:
+		if !ok {
+			if err := lr.fatalErr(); err != nil {
+				return err
+			}
+			fillSilence(dst)
+			return nil
+		}
+		copy(dst, f[:])
+		return nil
+	default:
+		fillSilence(dst)
+		return nil
+	}
+}
+
 func (lr *liveReader) Live() bool { return true }
 
 // Close cancels the byte stream, unblocks ReadFrame, waits for the producer,

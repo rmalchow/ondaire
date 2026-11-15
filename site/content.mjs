@@ -615,7 +615,7 @@ echo "ready — open the web UI at  http://<this-host>:8080"`,
         logos: ["raspberrypi"],
         file: "assets/downloads/ondaire-linux-arm64.tar.gz",
         note:
-          "Heads-up: Opus playback loads <strong>libopus</strong> at runtime. The Desktop image already has it; on a minimal Lite install that lacks it, add it with <code>sudo apt install libopus0</code> (uncompressed PCM works without it). Audio hardware that needs third-party drivers is out of ondaire's scope — get the card working in Linux first.",
+          `Heads-up: Opus playback loads <strong>libopus</strong> at runtime. The Desktop image already has it; on a minimal Lite install that lacks it, add it with <code>sudo apt install libopus0</code> (uncompressed PCM works without it). Audio hardware that needs third-party drivers is out of ondaire's scope — get the card working in Linux first. <strong>HiFiBerry</strong> DAC and amp boards (DAC+, Amp2/Amp4, MiniAmp, Digi+, …) are supported as a Pi variant: <a href="${REPO}/-/blob/main/docs/user/scenarios/raspberry-pi-hifiberry.md">a guide and an SD-card script</a> set up the board, Wi-Fi and ondaire in one go.`,
       },
       {
         name: "PC or server — x86-64",

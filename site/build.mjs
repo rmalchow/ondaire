@@ -1603,6 +1603,11 @@ async function main() {
   const downloads = await resolveDownloads();
   const dl = downloadPage(downloads);
   await fs.writeFile(path.join(OUT, "download.html"), dl);
+  // A `sha256sum -c`-style sidecar next to each staged binary, so scripts (e.g.
+  // scripts/prepare-sd-card.sh) can verify the download without scraping this page.
+  for (const o of downloads.filter((o) => o.present)) {
+    await fs.writeFile(path.join(OUT, o.file + ".sha256"), `${o.hash}  ${path.basename(o.file)}\n`);
+  }
 
   // Flasher page + one ESP Web Tools manifest per board (manifest-<id>.json). Each
   // present board's merged image is copied into ./dist here — resolveFirmware may

@@ -1,6 +1,7 @@
 # Setup: Raspberry Pi player
 
 > **You are here:** [User Guide](../README.md) › Scenarios › **Raspberry Pi player**
+> Variant: [Pi + HiFiBerry (SD-card script)](raspberry-pi-hifiberry.md)
 > Other setups: [NAS / server master](nas-master.md) · [Desktop / laptop](desktop.md) · [ESP32 node (in dev)](esp32.md)
 
 ## What this is, and why
@@ -33,7 +34,10 @@ can follow *any* master, including a [desktop](desktop.md).
   - **Active speakers** on the 3.5 mm jack (Pi 3/4 — note the Pi Zero and Pi 5 have
     no analog jack), or
   - A **USB DAC** / USB sound card (best quality, works on any Pi), or
-  - An **I²S DAC HAT** (e.g. a HiFiBerry-style board).
+  - An **I²S DAC HAT** (e.g. a HiFiBerry-style board). For **HiFiBerry** DAC and
+    amp boards there is a dedicated guide and an SD-card script that sets up the
+    overlay, ALSA and ondaire in one go:
+    **[Raspberry Pi + HiFiBerry](raspberry-pi-hifiberry.md)**.
 - Power and Wi-Fi (or Ethernet — wired is steadier for sync, but Wi-Fi is fine with
   the default opus/FEC settings).
 

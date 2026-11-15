@@ -16,7 +16,7 @@ and step-by-step scenarios.
 - [User guide home](user/README.md) — the mental model + pick-your-setup
 - [Running ondaire](user/running.md) · [Configuration reference](user/config-reference.md)
 - [UI reference](user/ui-reference.md) · [Debugging](user/debugging.md) · [Spotify Connect](user/spotify.md)
-- Scenarios: [desktop](user/scenarios/desktop.md) · [Raspberry Pi](user/scenarios/raspberry-pi.md) · [NAS / server master](user/scenarios/nas-master.md) · [ESP32 node](user/scenarios/esp32.md)
+- Scenarios: [desktop](user/scenarios/desktop.md) · [Raspberry Pi](user/scenarios/raspberry-pi.md) ([+ HiFiBerry](user/scenarios/raspberry-pi-hifiberry.md)) · [NAS / server master](user/scenarios/nas-master.md) · [ESP32 node](user/scenarios/esp32.md)
 
 ## 🏗 [Architecture](architecture/) — how it works
 

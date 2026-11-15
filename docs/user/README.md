@@ -102,6 +102,11 @@ speaker in every room for the price of a Pi — no computer to boot, no phone to
 pair. This is the workhorse of the family and flatshare setups.
 → **[Set up a Raspberry Pi player](scenarios/raspberry-pi.md)**
 
+*Variant:* **Pi + HiFiBerry** — a HiFiBerry DAC or amp board on the Pi (an amp
+board drives passive speakers directly). A script builds a ready-to-boot SD card
+with the board, Wi-Fi and ondaire already set up.
+→ **[Set up a Raspberry Pi + HiFiBerry player](scenarios/raspberry-pi-hifiberry.md)**
+
 ### 💻 Desktop / laptop — the speakers you already own
 The computer already on your desk, using **its existing sound card and speakers**.
 **Why:** zero new hardware. It's both a player *and* a perfectly good master (it

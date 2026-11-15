@@ -200,3 +200,39 @@ func usableAddr(ip net.IP) (netip.Addr, bool) {
 	}
 	return a, true
 }
+
+// unescapeTXT reverses the DNS presentation-format escaping miekg/dns (beneath
+// hashicorp/mdns) applies to every TXT string it unpacks: bytes outside printable
+// ASCII become \DDD (decimal) and '"' / '\' gain a backslash. Without this a
+// UTF-8 name such as "Küche" surfaces as "K\195\188che". A malformed escape (a
+// trailing '\', or \DDD that is short or > 255) is kept literally.
+func unescapeTXT(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	b := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b = append(b, s[i])
+			continue
+		}
+		if i+3 < len(s) && isDigit(s[i+1]) && isDigit(s[i+2]) && isDigit(s[i+3]) {
+			if n := int(s[i+1]-'0')*100 + int(s[i+2]-'0')*10 + int(s[i+3]-'0'); n <= 255 {
+				b = append(b, byte(n))
+				i += 3
+				continue
+			}
+			b = append(b, s[i])
+			continue
+		}
+		if isDigit(s[i+1]) { // short \DD: not a valid escape
+			b = append(b, s[i])
+			continue
+		}
+		b = append(b, s[i+1])
+		i++
+	}
+	return string(b)
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }

@@ -64,9 +64,13 @@ type mdnsEntry struct {
 }
 
 // fromMDNS adapts a hashicorp/mdns entry to the subset parseEntry reads. It packs
-// the TXT (InfoFields) and the single resolved IPv4/IPv6 into slices.
+// the TXT (InfoFields) and the single resolved IPv4/IPv6 into slices. TXT strings
+// come back escaped (see unescapeTXT) and are decoded to their raw bytes here.
 func fromMDNS(e *mdns.ServiceEntry) *mdnsEntry {
-	m := &mdnsEntry{Text: e.InfoFields}
+	m := &mdnsEntry{Text: make([]string, len(e.InfoFields))}
+	for i, t := range e.InfoFields {
+		m.Text[i] = unescapeTXT(t)
+	}
 	if e.AddrV4 != nil {
 		m.AddrIPv4 = []net.IP{e.AddrV4}
 	}

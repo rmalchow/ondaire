@@ -294,3 +294,23 @@ func TestParseEntryNoRoleDefaultsMaster(t *testing.T) {
 		t.Fatalf("no-role advert: ok=%v master=%v playback=%v", ok, p.Master, p.Playback)
 	}
 }
+
+// miekg/dns (under hashicorp/mdns) hands TXT strings back in presentation
+// format: non-printable-ASCII bytes as \DDD, and '"' / '\' backslash-escaped. A
+// node named "Küche" arrived as "K\195\188che" until fromMDNS decoded it.
+func TestUnescapeTXT(t *testing.T) {
+	cases := map[string]string{
+		`name=Wohnzimmer`:       "name=Wohnzimmer",
+		`name=K\195\188che`:     "name=Küche",
+		`name=Gro\195\159e Bar`: "name=Große Bar",
+		`name=a\"b\\c`:          `name=a"b\c`,
+		`name=trailing\`:        `name=trailing\`, // malformed: keep as-is
+		`name=short\19`:         `name=short\19`,
+		`name=big\999`:          `name=big\999`,
+	}
+	for in, want := range cases {
+		if got := unescapeTXT(in); got != want {
+			t.Errorf("unescapeTXT(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

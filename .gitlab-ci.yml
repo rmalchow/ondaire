@@ -582,8 +582,12 @@ release:
 github-mirror:
   stage: release
   image: alpine:latest
+  # Manual: run it from the tag pipeline when GitHub should follow. allow_failure
+  # keeps an un-run manual job from leaving the pipeline "blocked".
   rules:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
+      when: manual
+      allow_failure: true
   variables:
     GIT_DEPTH: "0"   # full history so the fast-forward push has every ancestor
     GITHUB_REPO: "github.com/rmalchow/ondaire.git"

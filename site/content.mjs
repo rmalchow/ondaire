@@ -209,7 +209,7 @@ export const content = {
         title: "Guided installer",
         body:
           "The quickest way onto a Linux box: a guided one-liner. It detects your OS and CPU, downloads the matching build, then walks you through the optional extras — Spotify Connect and a boot-time service — and sets them up. Installs into /usr/local/lib/ondaire; re-run any time to update.",
-        code: "curl -fsSL https://ondaire.rand0m.me/get.sh | sudo bash",
+        code: "curl -fsSL https://ondaire.net/get.sh | sudo bash",
         copy: true,
         doc: { label: "What the installer does", href: `${REPO}/-/blob/main/scripts/get.sh` },
       },
@@ -554,7 +554,7 @@ export const content = {
       title: "Installer",
       body:
         "The quickest way onto a Linux box: a guided one-liner. It detects your OS and CPU, downloads the matching ondaire build, then walks you through the optional extras — Spotify Connect (go-librespot) and a boot-time systemd service — and sets them up. Installs into /usr/local/lib/ondaire; re-run any time to update.",
-      code: "curl -fsSL https://ondaire.rand0m.me/get.sh | sudo bash",
+      code: "curl -fsSL https://ondaire.net/get.sh | sudo bash",
       // Expandable, annotated walkthrough of scripts/get.sh — its real flow with
       // section labels + explanatory comments (not the verbatim 256 lines).
       walkthrough: {
@@ -562,7 +562,7 @@ export const content = {
         hrefLabel: "Read the full get.sh",
         href: `${REPO}/-/blob/main/scripts/get.sh`,
         script: `#!/usr/bin/env bash
-#   curl -fsSL https://ondaire.rand0m.me/get.sh | sudo bash
+#   curl -fsSL https://ondaire.net/get.sh | sudo bash
 set -euo pipefail
 
 # ── 1. Pre-flight ──────────────────────────────────────────────

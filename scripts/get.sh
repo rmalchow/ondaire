@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ondaire installer — "for the lazy people".
 #
-#   curl -fsSL https://ondaire.rand0m.me/get.sh | sudo bash
+#   curl -fsSL https://ondaire.net/get.sh | sudo bash
 #
 # Detects the OS/arch, downloads the matching ondaire build, and then asks
 # (interactively, even when piped from curl — it reads /dev/tty) whether to install
@@ -11,7 +11,7 @@
 # Override the download host with ONDAIRE_BASE=... (e.g. for a local mirror).
 set -euo pipefail
 
-BASE="${ONDAIRE_BASE:-https://ondaire.rand0m.me}"
+BASE="${ONDAIRE_BASE:-https://ondaire.net}"
 LIBDIR="/usr/local/lib/ondaire"
 BINDIR="/usr/local/bin"
 DATADIR="/var/lib/ondaire"

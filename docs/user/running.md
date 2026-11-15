@@ -25,7 +25,7 @@ In a hurry on a Linux box? The installer detects your OS/CPU, downloads the
 matching build, and asks what you want:
 
 ```sh
-curl -fsSL https://ondaire.rand0m.me/get.sh | sudo bash
+curl -fsSL https://ondaire.net/get.sh | sudo bash
 ```
 
 It runs as root and:

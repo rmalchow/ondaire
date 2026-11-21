@@ -23,7 +23,14 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from . import OndaireConfigEntry
 from .api import OndaireApiError
-from .browse_media import async_browse_media, resolve_play_uri, search_results
+from .browse_media import (
+    async_browse_media,
+    folder_prefix,
+    folder_results,
+    matching_folders,
+    resolve_play_uri,
+    search_results,
+)
 from .const import DOMAIN, SIGNAL_ADD_ENTITIES
 from .coordinator import OndaireCoordinator
 from .images import scale_cover
@@ -377,12 +384,21 @@ class OndaireMediaPlayer(CoordinatorEntity[OndaireCoordinator], MediaPlayerEntit
         otherwise), so SearchMedia/SearchMediaQuery are guaranteed importable here.
         """
         try:
+            paths = [f.path for f in await self.coordinator.async_get_media(self._target)]
             files = await self.coordinator.client.search_media(
                 self._target, query.search_query, limit=100
             )
         except OndaireApiError as err:
             raise HomeAssistantError(str(err)) from err
-        return SearchMedia(result=search_results(files))
+        # "Search inside" a folder hit: restrict both folders and files to it.
+        within = ""
+        if query.media_content_id:
+            within = folder_prefix(query.media_content_id, paths) or ""
+        files = [f for f in files if str(f.get("path", "")).startswith(within)]
+        # Folders first: "the radiohead folder" must surface as ONE playable
+        # item rather than leaving the caller to guess a folder id.
+        folders = folder_results(matching_folders(paths, query.search_query, within)[:20])
+        return SearchMedia(result=folders + search_results(files))
 
     async def async_play_media(
         self,
@@ -392,8 +408,22 @@ class OndaireMediaPlayer(CoordinatorEntity[OndaireCoordinator], MediaPlayerEntit
         announce: bool | None = None,
         **kwargs: Any,
     ) -> None:
-        uri = resolve_play_uri(media_id)
         target = self._target
+        uris = await self._folder_uris(media_id)
+        if uris is not None:
+            # A folder plays as its files. Without an enqueue flag the first
+            # file plays now and the rest are appended; nothing already queued
+            # is removed (ondaire has no replace-queue call).
+            if not uris:
+                raise HomeAssistantError(f"Folder is empty: {media_id}")
+            if enqueue in (MediaPlayerEnqueue.ADD, MediaPlayerEnqueue.NEXT):
+                await self._call(self.coordinator.client.enqueue(target, uris))
+            else:
+                await self._call(self.coordinator.client.play(target, uris[0]))
+                if len(uris) > 1:
+                    await self._call(self.coordinator.client.enqueue(target, uris[1:]))
+            return
+        uri = resolve_play_uri(media_id)
         if enqueue in (MediaPlayerEnqueue.ADD, MediaPlayerEnqueue.NEXT):
             # ponytail: ondaire's queue only appends — NEXT is treated as ADD
             # (no insert-next endpoint). Upgrade path: /queue with an index.
@@ -431,17 +461,24 @@ class OndaireMediaPlayer(CoordinatorEntity[OndaireCoordinator], MediaPlayerEntit
         content_id is the card's browse id: "library" (whole library) or
         "dir:<rel>/". The library is a flat path list, so a prefix match gives
         the full recursive set. Returns the count enqueued."""
-        if content_id.startswith("dir:"):
-            prefix = content_id[len("dir:") :]
-            if prefix and not prefix.endswith("/"):
-                prefix += "/"
-        else:  # "library" / "root" / anything → whole library
-            prefix = ""
-        files = await self.coordinator.async_get_media(self._target)
-        uris = [f"file:{f.path}" for f in files if f.path.startswith(prefix)]
+        if not content_id.startswith("dir:"):
+            content_id = "library"  # "root" / anything else → whole library
+        uris = await self._folder_uris(content_id) or []
         if uris:
             await self._call(self.coordinator.client.enqueue(self._target, uris))
         return len(uris)
+
+    async def _folder_uris(self, media_id: str) -> list[str] | None:
+        """file: URIs of every file under the folder media_id names (recursive,
+        library order), or None when media_id is not a folder."""
+        try:
+            files = await self.coordinator.async_get_media(self._target)
+        except OndaireApiError as err:
+            raise HomeAssistantError(str(err)) from err
+        prefix = folder_prefix(media_id, [f.path for f in files])
+        if prefix is None:
+            return None
+        return [f"file:{f.path}" for f in files if f.path.startswith(prefix)]
 
     # --- alarms (driven by the card's Alarms tab via websocket) --------------
     def _node_entity_maps(self) -> tuple[dict[str, str], dict[str, str]]:
@@ -508,27 +545,17 @@ class OndaireMediaPlayer(CoordinatorEntity[OndaireCoordinator], MediaPlayerEntit
         """Search this room's library for the card: matching folders first
         (derived from the flat path list — the server search is file-only), then
         tag-aware file hits. Folders are expandable and enqueue-able."""
-        q = query.strip().lower()
         out: list[dict] = []
 
         # Folders: any directory whose leaf name contains the query. Built from
         # the (cached) full library, so it's independent of the tag index.
         all_files = await self.coordinator.async_get_media(self._target)
-        dir_leaf: dict[str, str] = {}
-        for f in all_files:
-            parts = f.path.split("/")
-            for i in range(1, len(parts)):  # every ancestor directory
-                dir_leaf["/".join(parts[:i])] = parts[i - 1]
-        matched_dirs = sorted(
-            (p for p, leaf in dir_leaf.items() if q in leaf.lower()),
-            key=str.lower,
-        )
-        for prefix in matched_dirs[:50]:
+        for prefix, leaf in matching_folders([f.path for f in all_files], query)[:50]:
             out.append(
                 {
                     "media_content_id": f"dir:{prefix}/",
                     "media_content_type": "directory",
-                    "title": dir_leaf[prefix],
+                    "title": leaf,
                     "can_expand": True,
                     "can_play": False,
                 }

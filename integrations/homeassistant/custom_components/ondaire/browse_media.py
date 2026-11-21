@@ -66,6 +66,68 @@ def search_results(files: list[dict]) -> list[BrowseMedia]:
     return out
 
 
+def folder_prefix(media_content_id: str, paths: list[str]) -> str | None:
+    """The library prefix a content id names as a FOLDER, or None for a file.
+
+    "library" -> "" (everything); "dir:<rel>[/]" -> "<rel>/". A bare or file:
+    path that is not itself a file but has files under it is a folder too —
+    an assistant that guesses "Radiohead" or "file:Radiohead" means the folder.
+    """
+    cid = media_content_id
+    if cid == _LIBRARY:
+        return ""
+    if cid.startswith("dir:"):
+        rel = cid[len("dir:") :]
+    elif cid.startswith("file:"):
+        rel = cid[len("file:") :]
+    elif resolve_play_uri(cid) == "file:" + cid:  # bare relative path
+        rel = cid
+    else:
+        return None  # stream:/http(s)/spotify/input: never a folder
+    rel = rel.strip("/")
+    if not cid.startswith("dir:") and rel in paths:
+        return None  # an actual file
+    prefix = rel + "/" if rel else ""
+    return prefix if any(p.startswith(prefix) for p in paths) else None
+
+
+def matching_folders(paths: list[str], query: str, within: str = "") -> list[tuple[str, str]]:
+    """(prefix-without-slash, leaf name) of every folder under `within` whose
+    leaf name contains query (case-insensitive), sorted. The server search is
+    file-only, so folders are derived from the flat path list."""
+    q = query.strip().lower()
+    dir_leaf: dict[str, str] = {}
+    for path in paths:
+        if not path.startswith(within):
+            continue
+        parts = path.split("/")
+        for i in range(1, len(parts)):  # every ancestor directory
+            dir_leaf["/".join(parts[:i])] = parts[i - 1]
+    return sorted(
+        ((p, leaf) for p, leaf in dir_leaf.items()
+         if q in leaf.lower() and (p + "/").startswith(within) and p + "/" != within),
+        key=lambda t: t[0].lower(),
+    )
+
+
+def folder_results(folders: list[tuple[str, str]]) -> list[BrowseMedia]:
+    """Folder search hits: playable (plays/enqueues every file under it) and
+    searchable (an assistant can search inside it)."""
+    out: list[BrowseMedia] = []
+    for prefix, leaf in folders:
+        item = BrowseMedia(
+            media_class=MediaClass.DIRECTORY,
+            media_content_id=f"dir:{prefix}/",
+            media_content_type="directory",
+            title=leaf,
+            can_play=True,
+            can_expand=True,
+        )
+        item.can_search = True  # attribute set post-init: older cores lack the kwarg
+        out.append(item)
+    return out
+
+
 def resolve_play_uri(media_content_id: str) -> str:
     """Normalize a browsed/served id to an ondaire media-source URI.
 
@@ -129,7 +191,7 @@ def _library_dir(content_id: str, prefix: str, paths: list[str]) -> BrowseMedia:
             media_content_id=f"dir:{prefix}{name}",
             media_content_type="directory",
             title=name,
-            can_play=False,
+            can_play=True,
             can_expand=True,
         )
         for name in sorted(subdirs)

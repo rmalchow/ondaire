@@ -18,6 +18,30 @@ join/unjoin, mapped to ondaire follow/unfollow (the Sonos/HEOS convention).
   master-side via `playback/patch`.
 - **Grouping**: join a room into another room's group (follow) / unjoin
   (unfollow). `group_members` lists the group master first.
+- **Assist / voice grouping**: HA core has no join/unjoin intent, so the
+  integration adds two: `OndaireJoinSpeakers` and `OndaireUnjoinSpeakers`.
+  They target speakers by name, alias or area, and only match speakers
+  exposed to the assistant. Joining always follows the target's group
+  master. LLM agents using the Assist API get them as tools automatically,
+  e.g. "play the living room in the kitchen too" or "ungroup the kitchen".
+  The built-in sentence agent needs custom sentences, for example
+  `<config>/custom_sentences/en/ondaire.yaml`:
+
+  ```yaml
+  language: en
+  intents:
+    OndaireJoinSpeakers:
+      data:
+        - sentences:
+            - "(join|add) [the] {area} to [the] {leader_area}"
+    OndaireUnjoinSpeakers:
+      data:
+        - sentences:
+            - "(ungroup|unjoin|separate) [the] {area}"
+  lists:
+    leader_area:
+      wildcard: true
+  ```
 - **Browse & play**: browse the media library (a path tree built from the flat
   `/api/media` list) and saved stream presets, then play or enqueue.
 - **Now playing**: title / artist / album / duration / position, plus cover art

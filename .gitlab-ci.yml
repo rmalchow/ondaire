@@ -449,6 +449,7 @@ docker-site:
         rm -rf "$tmp"
       done
       cp scripts/get.sh site/get.sh
+      cp scripts/ondaire-hacs.sh site/ondaire-hacs.sh
     # Stage the Home Assistant integration zip (from the homeassistant job) for
     # the download page; absent on non-tag pipelines → the card shows "not staged".
     - cp ondaire-hacs.zip site/src/assets/downloads/ 2>/dev/null || true
@@ -485,7 +486,9 @@ homeassistant:
     - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+/
   script:
     - apk add --no-cache zip
-    - ( cd integrations/homeassistant && zip -r "$CI_PROJECT_DIR/ondaire-hacs.zip" custom_components/ondaire hacs.json README.md -x '*/__pycache__/*' )
+    # Only the integration folder: the zip unpacks to ondaire/, which belongs in
+    # <config>/custom_components/ (scripts/ondaire-hacs.sh does exactly that).
+    - ( cd integrations/homeassistant/custom_components && zip -r "$CI_PROJECT_DIR/ondaire-hacs.zip" ondaire -x '*/__pycache__/*' )
     # Hand this job's id to the release stage (dotenv) so the Release asset link
     # addresses the EXACT job — the by-ref artifacts endpoint resolves refs, not SHAs.
     - echo "HACS_JOB_ID=$CI_JOB_ID" > hacs.env

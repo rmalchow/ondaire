@@ -246,7 +246,7 @@ export const content = {
         tag: "smart home",
         title: "Home Assistant",
         body:
-          "Already run Home Assistant? Add the ondaire integration: every room shows up as a media_player, and a custom Lovelace card mirrors the ondaire app — players, media, streams and the queue. Unzip into custom_components, restart, and you're in.",
+          "Already run Home Assistant? Add the ondaire integration: every room shows up as a media_player, and a custom Lovelace card mirrors the ondaire app — players, media, streams and the queue. One command installs it, restart, and you're in.",
         cta: { label: "Home Assistant integration", href: "home-assistant.html" },
       },
     ],
@@ -513,8 +513,8 @@ export const content = {
     installIntro:
       "There's no App Store here — Home Assistant custom integrations install either by copying files by hand or through HACS, and ondaire supports both. The steps below are the manual path, which is the more predictable of the two for a self-hosted daemon you're already running somewhere on the LAN; if you'd rather have HACS track updates for you, add the GitHub mirror as a custom repository and install “ondaire” from there instead. Either way, the integration only needs a room node reachable on your network — there's no cloud account, no API key, and nothing else to install alongside it.",
     steps: [
-      "Download the integration zip and unzip it into your Home Assistant <code>config</code> folder so the files land in <code>&lt;config&gt;/custom_components/ondaire/</code>.",
-      "Restart Home Assistant.",
+      "On the machine holding Home Assistant's config (HA OS: the <em>Terminal &amp; SSH</em> add-on) run <code>curl -fsSL https://ondaire.net/ondaire-hacs.sh | bash</code>. It finds the config folder, installs to <code>&lt;config&gt;/custom_components/ondaire/</code> and offers to restart Home Assistant. Rerun it to update. (By hand: unzip the integration zip into <code>&lt;config&gt;/custom_components/</code>.)",
+      "Restart Home Assistant, if the script didn't.",
       "Add a room under <em>Settings → Devices &amp; services</em> — ondaire masters are auto-discovered over mDNS, or enter a host and port.",
       "Hard-refresh your browser once, then add an <code>ondaire-card</code> to a dashboard (one per room).",
     ],
@@ -649,7 +649,7 @@ echo "ready — open the web UI at  http://<this-host>:8080"`,
         logos: ["homeassistant"],
         file: "assets/downloads/ondaire-hacs.zip",
         note:
-          "Unzip into <code>&lt;config&gt;/custom_components/ondaire/</code> and restart Home Assistant. " +
+          "Install or update with <code>curl -fsSL https://ondaire.net/ondaire-hacs.sh | bash</code> on the machine holding HA's config (HA OS: the Terminal &amp; SSH add-on), or unzip into <code>&lt;config&gt;/custom_components/</code> and restart Home Assistant. " +
           '<a href="home-assistant.html">Setup, screenshots &amp; details →</a>',
       },
     ],

@@ -18,12 +18,20 @@ join/unjoin, mapped to ondaire follow/unfollow (the Sonos/HEOS convention).
   master-side via `playback/patch`.
 - **Grouping**: join a room into another room's group (follow) / unjoin
   (unfollow). `group_members` lists the group master first.
-- **Assist / voice grouping**: HA core has no join/unjoin intent, so the
-  integration adds two: `OndaireJoinSpeakers` and `OndaireUnjoinSpeakers`.
-  They target speakers by name, alias or area, and only match speakers
-  exposed to the assistant. Joining always follows the target's group
-  master. LLM agents using the Assist API get them as tools automatically,
-  e.g. "play the living room in the kitchen too" or "ungroup the kitchen".
+- **Assist / voice**: HA core has no grouping or queue intents, so the
+  integration adds them. All target speakers by name, alias or area and only
+  match speakers exposed to the assistant:
+  - `OndaireJoinSpeakers` / `OndaireUnjoinSpeakers`: group speakers; joining
+    always follows the target's group master ("play the living room in the
+    kitchen too", "ungroup the kitchen").
+  - `OndaireGetQueue`: list the upcoming tracks, numbered from 1.
+  - `OndaireRemoveFromQueue`: remove one track by `position`, or every
+    queued track whose title, artist, album or file name contains `track`.
+  - `OndaireClearQueue`: drop every upcoming track; the current one keeps
+    playing.
+
+  LLM agents get these as tools automatically when the agent's "Control Home
+  Assistant" setting is **Assist**.
   The built-in sentence agent needs custom sentences, for example
   `<config>/custom_sentences/en/ondaire.yaml`:
 
@@ -51,7 +59,24 @@ join/unjoin, mapped to ondaire follow/unfollow (the Sonos/HEOS convention).
 
 ## Installation
 
-### Manual (recommended for a self-hosted daemon)
+### One-liner (install and update)
+
+On the machine that holds Home Assistant's config folder (Home Assistant OS:
+the *Terminal & SSH* add-on; Docker: the host; venv: the host, with `sudo`):
+
+```bash
+curl -fsSL https://ondaire.net/ondaire-hacs.sh | bash
+```
+
+It finds the config folder, downloads the latest `ondaire-hacs.zip`, checks it
+against the published checksum, backs up an existing copy to
+`<config>/.ondaire-backup/`, installs to `<config>/custom_components/ondaire`,
+and offers to restart Home Assistant (via `ha core restart`, `docker restart`
+or `systemctl`). Options go after `bash -s --`: `--config DIR`, `--restart`,
+`--no-restart`. With `HA_URL` and `HA_TOKEN` (a long-lived access token) set,
+it can also restart through the REST API.
+
+### Manual
 
 Copy the component into your Home Assistant config directory:
 
@@ -61,9 +86,8 @@ Copy the component into your Home Assistant config directory:
 
 i.e. copy `custom_components/ondaire` from this folder to
 `<config>/custom_components/ondaire`, then restart Home Assistant. On a tagged
-release the CI publishes a ready-made `ondaire-hacs.zip` artifact whose paths
-start with `custom_components/ondaire/` — unzip it into your `<config>`
-directory and restart.
+release the CI publishes a ready-made `ondaire-hacs.zip` that contains only the
+`ondaire/` folder — unzip it into `<config>/custom_components/` and restart.
 
 ### HACS (optional — for automatic updates)
 

@@ -1670,11 +1670,23 @@ async function main() {
     }
   }
 
+  // Same for the Home Assistant integration installer at /ondaire-hacs.sh.
+  let hacsSh = false;
+  for (const p of [path.join(root, "..", "scripts", "ondaire-hacs.sh"), path.join(root, "ondaire-hacs.sh")]) {
+    try {
+      await fs.writeFile(path.join(OUT, "ondaire-hacs.sh"), await fs.readFile(p), { mode: 0o755 });
+      hacsSh = true;
+      break;
+    } catch {
+      // not here; try the next location
+    }
+  }
+
   const staged = downloads.filter((o) => o.present).length;
   const total = downloads.filter((o) => o.file).length;
   const fwStaged = firmware.filter((b) => b.present).length;
   console.log(
-    `built ./dist (index ${(page.length / 1024).toFixed(1)} kB, download ${(dl.length / 1024).toFixed(1)} kB; ${staged}/${total} binaries, ${fwStaged}/${firmware.length} firmware staged; get.sh ${getSh ? "✓" : "—"})`
+    `built ./dist (index ${(page.length / 1024).toFixed(1)} kB, download ${(dl.length / 1024).toFixed(1)} kB; ${staged}/${total} binaries, ${fwStaged}/${firmware.length} firmware staged; get.sh ${getSh ? "✓" : "—"}, ondaire-hacs.sh ${hacsSh ? "✓" : "—"})`
   );
 }
 

@@ -209,6 +209,13 @@ func (s *Server) newMCPServer() *mcp.Server {
 	})
 
 	mcp.AddTool(srv, &mcp.Tool{
+		Name:        "queue_clear",
+		Description: "Remove every upcoming item from a room's queue; the current track keeps playing. Target the room's master.",
+	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpPlayerIn) (*mcp.CallToolResult, any, error) {
+		return s.mcpREST(ctx, in.Player, http.MethodPost, "/queue/clear", nil, nil, "", "queueClear")
+	})
+
+	mcp.AddTool(srv, &mcp.Tool{
 		Name:        "queue_play_now",
 		Description: "Promote the upcoming queue item at index (0 = next) to play immediately, dropping the current track; target the room's master. Pass the item's uri to guard against a concurrent queue change.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, in mcpQueueRefIn) (*mcp.CallToolResult, any, error) {

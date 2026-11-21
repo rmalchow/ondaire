@@ -126,6 +126,24 @@ func (e *Engine) Next() error {
 	return nil
 }
 
+// ClearQueue drops every upcoming queued track; the current one keeps playing.
+// No-op when no queue session is running. Master-only.
+func (e *Engine) ClearQueue() error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return ErrClosed
+	}
+	qs := e.currentQueueLocked()
+	if qs == nil {
+		return nil
+	}
+	n := qs.ClearUpcoming()
+	e.republishLocked()
+	e.log.Info("queue cleared", "removed", n)
+	return nil
+}
+
 // RemoveFromQueue removes the upcoming item at index (0 == the next track).
 // uriGuard, when non-empty, must match that item's URI (guards an index race with
 // a concurrent snapshot). No-op when no queue session is running. Master-only.

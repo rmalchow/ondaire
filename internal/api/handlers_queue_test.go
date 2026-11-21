@@ -62,6 +62,21 @@ func TestQueueRemoveDelegates(t *testing.T) {
 	}
 }
 
+func TestQueueClearDelegates(t *testing.T) {
+	self := id.New()
+	cfg, _, fg := baseConfig(self)
+	_, ts := testServer(t, cfg)
+
+	resp := doJSON(t, ts, http.MethodPost, "/api/queue/clear", nil)
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("status = %d, want 204", resp.StatusCode)
+	}
+	resp.Body.Close()
+	if fg.cleared != 1 {
+		t.Fatalf("cleared = %d, want 1", fg.cleared)
+	}
+}
+
 func TestQueueRemoveRejectsNegativeIndex(t *testing.T) {
 	self := id.New()
 	cfg, _, _ := baseConfig(self)

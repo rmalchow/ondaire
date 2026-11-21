@@ -452,6 +452,21 @@ class OndaireMediaPlayer(CoordinatorEntity[OndaireCoordinator], MediaPlayerEntit
     async def async_queue_remove(self, index: int, uri: str = "") -> None:
         await self._call(self.coordinator.client.queue_remove(self._target, index, uri))
 
+    async def async_queue_clear(self) -> int:
+        """Drop every upcoming track (the current one keeps playing). Returns
+        how many were removed."""
+        items = await self.async_queue_list()
+        try:
+            await self.coordinator.client.queue_clear(self._target)
+        except OndaireApiError as err:
+            if err.status not in (404, 405):
+                raise HomeAssistantError(str(err)) from err
+            # Daemon predates /queue/clear: remove one by one, last first so
+            # the remaining indexes stay valid; the uri guards each removal.
+            for index in range(len(items) - 1, -1, -1):
+                await self.async_queue_remove(index, items[index]["uri"])
+        return len(items)
+
     async def async_queue_play(self, index: int, uri: str = "") -> None:
         await self._call(self.coordinator.client.queue_play(self._target, index, uri))
 

@@ -192,6 +192,7 @@ type fakeGroup struct {
 	removeErr      error
 	removeIndex    int
 	removeURI      string
+	cleared        int
 	playQErr       error
 	playQIndex     int
 	playQURI       string
@@ -258,6 +259,13 @@ func (g *fakeGroup) RemoveFromQueue(_ context.Context, index int, uriGuard strin
 	g.mu.Lock()
 	g.removeIndex = index
 	g.removeURI = uriGuard
+	g.mu.Unlock()
+	return g.removeErr
+}
+
+func (g *fakeGroup) ClearQueue(_ context.Context) error {
+	g.mu.Lock()
+	g.cleared++
 	g.mu.Unlock()
 	return g.removeErr
 }

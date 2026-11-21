@@ -281,6 +281,24 @@ func TestQueueRemoveUpcoming(t *testing.T) {
 	}
 }
 
+func TestQueueClearUpcoming(t *testing.T) {
+	open, _ := qOpener(map[string]int{"a": 1, "b": 1, "c": 1})
+	q := newQueueSource([]contracts.QueueItem{item("a"), item("b"), item("c")}, open, nil)
+	if err := q.prime(); err != nil {
+		t.Fatal(err)
+	}
+	if n := q.ClearUpcoming(); n != 2 {
+		t.Fatalf("ClearUpcoming removed %d, want 2", n)
+	}
+	cur, _, _, up := q.Now()
+	if len(up) != 0 || cur != "a" {
+		t.Fatalf("after clear: current=%v upcoming=%v, want current a, no upcoming", cur, up)
+	}
+	if n := q.ClearUpcoming(); n != 0 {
+		t.Fatalf("second clear removed %d, want 0", n)
+	}
+}
+
 func TestQueueAppend(t *testing.T) {
 	open, _ := qOpener(map[string]int{"a": 1, "b": 1})
 	q := newQueueSource([]contracts.QueueItem{item("a")}, open, nil)

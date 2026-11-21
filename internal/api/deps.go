@@ -79,6 +79,9 @@ type Group interface {
 	// RemoveFromQueue removes the upcoming item at index (master only); uriGuard
 	// guards an index race when non-empty.
 	RemoveFromQueue(ctx context.Context, index int, uriGuard string) error
+	// ClearQueue drops every upcoming item; the current track keeps playing
+	// (master only).
+	ClearQueue(ctx context.Context) error
 	// PlayQueuedNow promotes the upcoming item at index to play now, dropping the
 	// current track (master only); uriGuard guards an index race when non-empty.
 	PlayQueuedNow(ctx context.Context, index int, uriGuard string) error

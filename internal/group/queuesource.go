@@ -356,6 +356,21 @@ func (q *queueSource) RemoveUpcoming(index int, uriGuard string) {
 	q.kick()
 }
 
+// ClearUpcoming drops every upcoming item; the current track keeps playing and
+// the session ends when it finishes. Returns how many items were removed.
+func (q *queueSource) ClearUpcoming() int {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.cur < 0 || q.cur+1 >= len(q.items) {
+		return 0
+	}
+	n := len(q.items) - (q.cur + 1)
+	q.items = q.items[:q.cur+1]
+	q.clearPrepLocked()
+	q.rev++
+	return n
+}
+
 // Seek repositions the CURRENTLY-PLAYING item to sec (seconds) when its source
 // supports it, resetting the per-track position so Now() reports the new spot.
 // Returns ErrNotSeekable when nothing is open or the current source can't seek.

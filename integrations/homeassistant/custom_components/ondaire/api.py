@@ -148,6 +148,9 @@ class OndaireClient:
             "POST", f"{self.base(node)}/queue/remove", {"index": index, "uri": uri}
         )
 
+    async def queue_clear(self, node: str) -> None:
+        await self._request("POST", f"{self.base(node)}/queue/clear")
+
     async def queue_play(self, node: str, index: int, uri: str = "") -> None:
         await self._request(
             "POST", f"{self.base(node)}/queue/play", {"index": index, "uri": uri}

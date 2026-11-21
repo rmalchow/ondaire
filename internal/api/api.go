@@ -137,6 +137,7 @@ func New(cfg Config) *Server {
 	g.GET("/queue", s.handleQueueList)
 	g.POST("/queue", s.handleEnqueue)
 	g.POST("/queue/remove", s.handleQueueRemove)
+	g.POST("/queue/clear", s.handleQueueClear)
 	g.POST("/queue/play", s.handleQueuePlay)
 	g.POST("/seek", s.handleSeek)
 	g.POST("/next", s.handleNext)

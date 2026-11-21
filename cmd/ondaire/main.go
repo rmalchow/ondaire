@@ -1596,6 +1596,10 @@ func (g *groupAdapter) Enqueue(ctx context.Context, uris []string) error {
 	return mapErr(g.e.Enqueue(uris))
 }
 
+func (g *groupAdapter) ClearQueue(ctx context.Context) error {
+	return mapErr(g.e.ClearQueue())
+}
+
 func (g *groupAdapter) RemoveFromQueue(ctx context.Context, index int, uriGuard string) error {
 	return mapErr(g.e.RemoveFromQueue(index, uriGuard))
 }

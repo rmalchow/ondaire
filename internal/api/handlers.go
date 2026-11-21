@@ -802,6 +802,16 @@ func (s *Server) handleQueueRemove(c echo.Context) error {
 	return c.NoContent(http.StatusNoContent)
 }
 
+// handleQueueClear drops every upcoming item in THIS node's group queue; the
+// current track keeps playing. Master only.
+func (s *Server) handleQueueClear(c echo.Context) error {
+	if err := s.cfg.Group.ClearQueue(c.Request().Context()); err != nil {
+		return s.fail(c, err)
+	}
+	s.log.Info("ui mutation", auditAttrs(c, "queueClear")...)
+	return c.NoContent(http.StatusNoContent)
+}
+
 // handleQueuePlay promotes an upcoming item in THIS node's group queue to play
 // now, dropping the current track; master only. Index 0 is the next track; uri
 // (optional) guards an index race.

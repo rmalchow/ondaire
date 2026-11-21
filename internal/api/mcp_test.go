@@ -113,7 +113,7 @@ func TestMCPToolsList(t *testing.T) {
 	}
 	for _, want := range []string{
 		"get_status", "get_cluster", "get_playback_statuses", "search_media",
-		"get_queue", "get_group_settings", "play", "enqueue", "queue_remove",
+		"get_queue", "get_group_settings", "play", "enqueue", "queue_remove", "queue_clear",
 		"queue_play_now", "seek", "next", "pause", "resume", "stop",
 		"set_volume", "follow", "unfollow", "assign_player",
 	} {

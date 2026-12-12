@@ -19,6 +19,12 @@ export const content = {
 
   brand: { name: "ondaire" },
 
+  // Site-wide notice shown above the header on every page. Set to null to hide.
+  notice: {
+    title: "Spotify banned librespot, so Spotify support is currently broken.",
+    body: "Spotify Connect via go-librespot no longer works. Everything else — your library, internet radio, line-in — plays as usual.",
+  },
+
   // Header nav now points at the three topic pages the home blocks link to, plus
   // the source. download.html is the CTA; the "Flash a node" page (flash.html) is
   // reached from install.html but stays out of the top nav until the firmware

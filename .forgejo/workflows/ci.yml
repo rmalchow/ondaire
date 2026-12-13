@@ -1,0 +1,130 @@
+# CI on git.rand0m.me (Forgejo Actions). Replaces the branch/main half of .gitlab-ci.yml; the firmware builds are in
+# firmware.yml. The release half (tags vX.Y.Z: GitHub-style release with binaries + HACS zip + notes, firmware
+# catalog, Harbor images) is NOT ported yet: the release step and the OTA catalog pointed at GitLab job artifacts
+# and move to Forgejo release attachments in a separate change.
+#
+#   branches, pull requests, main   check: web build (go:embed web/dist), go vet, go test, gofmt, arm64 cross-build;
+#                                   host-test: firmware logic tests on the host (gcc + mbedtls 3)
+#   main                            binaries linux/amd64 + linux/arm64, then images (linux/amd64 + linux/arm64)
+#                                   git.rand0m.me/share/ondaire and ondaire-site, tagged :<8-char sha> and :main
+#   manual (workflow_dispatch)      as main, plus scripts/e2e.sh if asked for
+#
+# Registry login: org variable REGISTRY_USER + org secret REGISTRY_TOKEN on "share" (account share-ci-bot).
+name: ci
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      e2e:
+        description: also run scripts/e2e.sh
+        type: boolean
+        default: false
+
+env:
+  CGO_ENABLED: "0"
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  check:
+    runs-on: docker
+    container: { image: "git.rand0m.me/share/ci-go:latest" }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /go/pkg/mod
+            /root/.cache/go-build
+            /root/.npm
+          key: ondaire-${{ hashFiles('go.sum', 'web/package-lock.json') }}
+          restore-keys: ondaire-
+      - name: Web build (embedded into the binary)
+        run: cd web && npm ci --no-audit --no-fund && npm run build
+      - run: go vet ./...
+      - run: go test ./...
+      - name: gofmt
+        run: |
+          out="$(gofmt -l cmd internal *.go | grep -vE "node_modules" || true)"
+          if [ -n "$out" ]; then echo "gofmt:"; echo "$out"; exit 1; fi
+      - name: Binaries
+        run: |
+          set -eu
+          ver="${GITHUB_SHA:0:8}"
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$ver" -o "bin/ondaire-linux-$arch" ./cmd/ondaire
+          done
+          ls -l bin/
+      - name: Keep the binaries for the images
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v3
+        with:
+          name: bin
+          path: bin/
+          retention-days: 7
+
+  host-test:
+    runs-on: docker
+    container: { image: "git.rand0m.me/share/ci-go:latest" }   # Debian trixie: libmbedtls-dev is 3.6
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libmbedtls-dev >/dev/null
+          ./esp32/test/host/run.sh
+
+  e2e:
+    if: github.event_name == 'workflow_dispatch' && inputs.e2e
+    runs-on: docker
+    container: { image: "git.rand0m.me/share/ci-go:latest" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends jq python3 libopus0 libasound2 >/dev/null
+          cd web && npm ci --no-audit --no-fund && npm run build && cd ..
+          ./scripts/e2e.sh
+
+  images:
+    if: github.ref == 'refs/heads/main'
+    needs: [check, host-test]
+    runs-on: ubuntu-latest   # = git.rand0m.me/share/ci-build (docker + buildx; the host daemon builds)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v3
+        with: { name: bin, path: bin/ }
+      - name: Log in to git.rand0m.me
+        env:
+          REGISTRY_USER: ${{ vars.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: echo "$REGISTRY_TOKEN" | docker login git.rand0m.me -u "$REGISTRY_USER" --password-stdin
+      - name: Builder (QEMU for linux/arm64)
+        run: |
+          docker run --privileged --rm tonistiigi/binfmt --install arm64
+          docker buildx create --name "ondaire-${{ github.run_id }}"
+      - name: ondaire
+        run: |
+          set -eu
+          img=git.rand0m.me/share/ondaire
+          docker buildx build --builder "ondaire-${{ github.run_id }}" --platform linux/amd64,linux/arm64 \
+            -f docker/Dockerfile -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" --push .
+      - name: ondaire-site (with the binaries as downloads; firmware only comes with releases)
+        run: |
+          set -eu
+          img=git.rand0m.me/share/ondaire-site
+          mkdir -p site/src/assets/downloads
+          for b in bin/ondaire-linux-*; do
+            t=$(mktemp -d); cp "$b" "$t/ondaire"; chmod +x "$t/ondaire"
+            tar -czf "site/src/assets/downloads/$(basename "$b").tar.gz" -C "$t" ondaire; rm -rf "$t"
+          done
+          cp scripts/get.sh site/get.sh
+          cp scripts/ondaire-hacs.sh site/ondaire-hacs.sh
+          sde=$(git log -1 --format=%ct)
+          docker buildx build --builder "ondaire-${{ github.run_id }}" --platform linux/amd64,linux/arm64 \
+            --build-arg VER="${GITHUB_SHA:0:8}" --build-arg SOURCE_DATE_EPOCH="$sde" \
+            -f site/Dockerfile -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" --push site
+      - name: Remove the builder
+        if: always()
+        run: docker buildx rm "ondaire-${{ github.run_id }}" >/dev/null 2>&1 || true

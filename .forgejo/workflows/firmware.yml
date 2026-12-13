@@ -1,0 +1,47 @@
+# ESP32 firmware for every board, when esp32/ changes (as on GitLab). Allowed to fail: a broken board build is
+# reported but does not block anything. The release builds (tags) are part of the release flow, not ported yet.
+# espressif/idf has no node, so JavaScript actions (actions/checkout) cannot run in it: plain git instead.
+name: firmware
+on:
+  push:
+    branches: ["**"]
+    paths: ["esp32/**", ".forgejo/workflows/firmware.yml"]
+  pull_request:
+    paths: ["esp32/**", ".forgejo/workflows/firmware.yml"]
+
+jobs:
+  build:
+    runs-on: docker
+    container: { image: "espressif/idf:release-v5.4" }
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { board: esp32s3-supermini, target: esp32s3 }
+          - { board: esp32s3-zero, target: esp32s3 }
+          - { board: esp32s3-amped-plus, target: esp32s3 }
+          - { board: esp32s3-hifi, target: esp32s3 }
+          - { board: esp32s3-amped, target: esp32s3 }
+          - { board: esp32s3-loud, target: esp32s3 }
+          - { board: esp32s3-hifi-plus, target: esp32s3 }
+          - { board: esp32s3-louder, target: esp32s3 }
+          - { board: esp32s3-louder-plus, target: esp32s3 }
+          - { board: esp32s3-loud-plus, target: esp32s3 }
+    steps:
+      - name: Check out
+        run: |
+          git init -q . && git remote add origin "${{ github.server_url }}/${{ github.repository }}.git"
+          git fetch -q --depth 1 origin "${{ github.sha }}" && git checkout -q FETCH_HEAD
+      - name: Build
+        shell: bash
+        run: |
+          set -eu
+          . "$IDF_PATH/export.sh" >/dev/null
+          cd esp32
+          b=${{ matrix.board }}
+          args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
+          idf.py $args set-target "${{ matrix.target }}"
+          idf.py $args build
+          idf.py $args merge-bin -o "ondaire-fw-$b.bin"
+          ls -l "build-$b/ondaire-fw-$b.bin" "build-$b/ondaire-node.bin"

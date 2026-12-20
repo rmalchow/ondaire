@@ -20,8 +20,12 @@ export const content = {
   brand: { name: "ondaire" },
 
   // Site-wide notice shown above the header on every page. Set to null to hide.
-  // Hidden since v0.44.2: Spotify Connect works again with go-librespot v0.10.8.
-  notice: null,
+  // Green (tone "ok") since v0.44.6: Spotify Connect works again with go-librespot v0.10.8.
+  notice: {
+    tone: "ok",
+    title: "Spotify is working again.",
+    body: "Docker: pull the new image (docker compose pull, then docker compose up -d). Native install: re-run the installer (curl -fsSL https://ondaire.net/get.sh | sudo bash) to reinstall go-librespot.",
+  },
 
   // Header nav now points at the three topic pages the home blocks link to, plus
   // the source. download.html is the CTA; the "Flash a node" page (flash.html) is

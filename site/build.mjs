@@ -80,7 +80,7 @@ const BRAND_LOCKUP = `<svg class="brand-lockup" style="height:44px;width:auto;di
 const noticeBanner = () =>
   C.notice
     ? `
-<div class="notice" role="alert">
+<div class="notice${C.notice.tone === "ok" ? " notice-ok" : ""}" role="alert">
   <strong>${esc(C.notice.title)}</strong>
   ${C.notice.body ? `<span>${esc(C.notice.body)}</span>` : ""}
 </div>`

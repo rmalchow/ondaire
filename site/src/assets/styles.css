@@ -170,6 +170,11 @@ a { color: inherit; text-decoration: none; }
   font-size: 16px;
   line-height: 1.4;
 }
+.notice.notice-ok {
+  background: #35e3b3;
+  color: #03150f;
+  border-bottom-color: #1fb88d;
+}
 .notice strong {
   font-family: var(--serif);
   font-size: 22px;

@@ -3,6 +3,11 @@
 > **You are here:** [User Guide](README.md) › **Spotify Connect**
 > Scenarios: [NAS / server master](scenarios/nas-master.md) · [Raspberry Pi player](scenarios/raspberry-pi.md) · [Desktop / laptop](scenarios/desktop.md) · [ESP32 node](scenarios/esp32.md)
 
+> 🟢 **Spotify is working again.** If you run ondaire with Docker, pull the new image
+> (`docker compose pull`, then `docker compose up -d`). If you installed natively,
+> reinstall go-librespot by re-running the installer:
+> `curl -fsSL https://ondaire.net/get.sh | sudo bash`.
+
 A node that can find a **go-librespot** binary advertises a Spotify Connect device
 named **`ondaire <name>`**. On your phone: Spotify → **Connect to a device** → pick
 it → press play, and the node's master switches that group to the Spotify source and

@@ -92,7 +92,7 @@ jobs:
     if: github.ref == 'refs/heads/main'
     needs: [check]
     runs-on: docker
-    container: { image: "git.rand0m.me/share/ci-idf:latest" }   # ESP-IDF 5.4 with node (for upload-artifact)
+    container: { image: "git.rand0m.me/share/ci-ondaire:latest" }   # ESP-IDF 5.4 with node (for upload-artifact)
     env:
       IDF_TARGET: esp32s3   # replaces `idf.py set-target`, which runs a fullclean first
     steps:
@@ -101,7 +101,7 @@ jobs:
       - name: Prepare the components from the image
         run: |
           set -eu
-          # Components come from the image (resolved at its build, see ci-images/ci-idf): no download here.
+          # Components come from the image (resolved at its build, see ci-images/ci-ondaire): no download here.
           cp -r /opt/ondaire-deps/managed_components /opt/ondaire-deps/dependencies.lock esp32/
           mkdir -p esp32/out
       - name: Build esp32s3-supermini

@@ -1,5 +1,5 @@
 #!/bin/sh
-# The main build of one commit: the two images (pushed under the short hash, to git.rand0m.me and Harbor), the
+# The main build of one commit: the two images (pushed under the short hash, to Harbor), the
 # release files (binary tarballs, Home Assistant zip, SHA256SUMS), then stage.sh uploads them with manifest.json.
 #
 # Run from the checkout, with bin/ holding the linux binaries from the check job.
@@ -31,12 +31,11 @@ done
 (cd dist && sha256sum ondaire-hacs.zip > ondaire-hacs.zip.sha256 && sha256sum ondaire-linux-*.tar.gz ondaire-hacs.zip > SHA256SUMS)
 info "dist/ondaire-hacs.zip"
 
-# build_push <dockerfile> <context> <name> [build args...]: one push, both registries, both tags.
+# build_push <dockerfile> <context> <name> [build args...]: one push to Harbor, under the short hash and main.
 build_push() {
   df=$1; ctx=$2; name=$3; shift 3
-  step "image $name:$sha8 (git.rand0m.me and Harbor)"
+  step "image harbor.rand0m.me/public/$name:$sha8"
   docker buildx build --builder "$builder" --platform linux/amd64,linux/arm64 -f "$df" --push \
-    -t "git.rand0m.me/share/$name:$sha8" -t "git.rand0m.me/share/$name:main" \
     -t "harbor.rand0m.me/public/$name:$sha8" -t "harbor.rand0m.me/public/$name:main" "$@" "$ctx"
 }
 build_push docker/Dockerfile . ondaire
@@ -51,4 +50,4 @@ build_push site/Dockerfile site ondaire-site \
 
 step "stage the build: files, digests, manifest.json"
 sh "$root/scripts/release/stage.sh" ondaire "$root/dist" \
-  "git.rand0m.me/share/ondaire:$sha8" "git.rand0m.me/share/ondaire-site:$sha8"
+  "harbor.rand0m.me/public/ondaire:$sha8" "harbor.rand0m.me/public/ondaire-site:$sha8"

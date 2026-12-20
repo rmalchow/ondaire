@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Forgejo Actions — a release flow for our projects</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="home" href="index.html">Forgejo release flow</a>
+  <a href="#flow">The flow</a>
+  <a href="#contract">Contract</a>
+  <a href="#decisions">Decisions</a>
+  <a href="#traps">Traps</a>
+  <a href="../forgejo/index.html">Forgejo Actions guide</a>
+</header>
+<main>
+
+<h1>A release flow for our projects</h1>
+<p class="lead">How a commit on <code>main</code> becomes a versioned release, without rebuilding anything at release time. Written so every sibling project can use the same flow.</p>
+
+<h2>The idea in one paragraph</h2>
+<p>Every push to <code>main</code> does a full build and publishes it under a <strong>short hash</strong> (the first 8 characters of the commit, for example <code>2a054eb6</code>). That build is <em>staging</em>: it is kept for a short time, around 12 hours, while it waits to be released. A later <strong>tag</strong> such as <code>v0.44.3</code>, placed on a commit that was built on <code>main</code>, does not build anything. It checks that the staging artifacts for that commit exist, and then <em>moves</em> them to their solid, permanent names: image tags get the version, a release is created under the version, and the files are attached to it. If anything is missing, the release fails and says what is missing.</p>
+
+<h2>Words used on this page</h2>
+<table>
+  <tr><th>Word</th><th>Meaning here</th></tr>
+  <tr><td><strong>Short hash</strong></td><td>The first 8 characters of a commit SHA, such as <code>2a054eb6</code>. Git uses it to name a commit, and a build can use it as its version number. Two builds of different commits never share one.</td></tr>
+  <tr><td><strong>Staging</strong></td><td>Build output named by the short hash, kept only until the release is made. It is not what users download and is not a release.</td></tr>
+  <tr><td><strong>Solid state</strong></td><td>Artifacts under permanent names: an image tagged <code>v0.44.3</code>, a Forgejo release called <code>v0.44.3</code> with its files attached. Nothing in this state expires.</td></tr>
+  <tr><td><strong>Promotion</strong></td><td>Moving a staging artifact to its solid name without rebuilding it. The bytes stay the same, so the checksums stay the same.</td></tr>
+  <tr><td><strong>Manifest</strong></td><td>A small JSON file written by the main build. It lists every artifact of that build, with its name and SHA-256 checksum. The tag job reads it to know what to look for.</td></tr>
+  <tr><td><strong>Digest</strong></td><td>The SHA-256 of an image's content. A tag can move, but a digest cannot: two tags with the same digest point at identical bytes.</td></tr>
+</table>
+
+<h2>Why it is built this way</h2>
+<p>A release has to be something you can trust, so it should be made from a build you already know works. There are two reasons the release does not simply rebuild from the tag:</p>
+<ol class="steps">
+  <li><strong>The build that was tested is the build that ships.</strong> <code>main</code> is built and checked on every push. Rebuilding at tag time would produce a second copy that nobody tested, with the chance of small differences.</li>
+  <li><strong>Forgejo does not let one run read another run's artifacts.</strong> Artifacts are shared only inside a single workflow run (the Forgejo reference says so, and issue #8004 tracks it). So the tag run cannot download what the <code>main</code> run uploaded. The handoff therefore goes through the registries (images and packages), which any run can read.</li>
+</ol>
+
+<div class="warn"><strong>This changes one thing in the first draft</strong>An artifact that "expires after 12 hours" is a run artifact, and only the run that made it can read it. A tag run on a later day cannot reach it. So the staging copy must live in a place every later run can read. We use the container registry for images and the Forgejo package registry for other files, with the short hash in the name. Run artifacts still exist, but only to pass files between jobs of the same main run.</div>
+
+<h2 id="flow">The flow</h2>
+<div class="flow">
+  <div><b>A. Push to main</b>Full build and tests. Publish under the short hash. Write the manifest.</div>
+  <div><b>B. Staging</b>Images <code>:&lt;sha8&gt;</code>; packages <code>&lt;project&gt;/&lt;sha8&gt;/</code>. Kept until cleaned up.</div>
+  <div><b>C. Tag vX.Y.Z</b>On a commit built on main. Read the manifest. Verify every item.</div>
+  <div><b>D. Promote</b>Copy images to <code>:vX.Y.Z</code>; copy files to <code>&lt;project&gt;/vX.Y.Z/</code>; create the release; attach files.</div>
+  <div><b>E. Clean up</b>A scheduled job removes staging entries past their 12 hours, keeping any that a release uses.</div>
+</div>
+
+<h2>Stage A: a push to main</h2>
+<p>This is the existing <code>ci.yml</code> <code>main</code> path with three additions. Take <code>ondaire</code> as the example, with commit <code>2a054eb6…</code>.</p>
+<ol class="steps">
+  <li><strong>Version the build by its short hash.</strong> The version string is <code>2a054eb6</code>. It goes into the binary with <code>-X main.version=2a054eb6</code>, and into image labels.</li>
+  <li><strong>Build the artifacts once.</strong> The Go binaries for <code>linux/amd64</code> and <code>linux/arm64</code>, the tarballs that hold <code>./ondaire</code>, the site image. Each is built here and nowhere else.</li>
+  <li><strong>Publish the staging copies.</strong> Images go to <code>harbor.rand0m.me/public/ondaire:2a054eb6</code> and the other image names. The tarballs and checksums go to the package registry as <code>ondaire/2a054eb6/ondaire-linux-amd64.tar.gz</code>, and so on.</li>
+  <li><strong>Write the manifest.</strong> A file <code>manifest.json</code> is published to the same package path. It is described under <a href="#contract">the contract</a> below.</li>
+</ol>
+<p>The run's own artifacts (for example <code>bin/</code> passed from a <code>check</code> job to an <code>images</code> job) still use <code>upload-artifact</code>, with <code>retention-days: 1</code>, which is the shortest value Forgejo accepts. They are only a means to pass files inside the run.</p>
+
+<div class="note"><strong>Why the 12 hours are not set in the workflow</strong><code>retention-days</code> counts whole days, so it cannot express 12 hours. The 12-hour expiry is done by the cleanup job in Stage E, which deletes staging packages by their age. Anything that must outlive it is promoted in Stage D.</div>
+
+<h2>Stage C: a tag, vX.Y.Z</h2>
+<p>A person (or a script) creates an annotated tag on a commit and pushes it. The tag-triggered workflow runs. The tag itself is only a name. The job takes the commit from it, and then it checks, in order:</p>
+<ol class="steps">
+  <li><strong>The tag has the right shape.</strong> It must match <code>vX.Y.Z</code>, with three numbers and no suffix. <code>v0.36.0-rc1</code> is refused here, so a pre-release can never be published by accident.</li>
+  <li><strong>The commit was built on main.</strong> The job reads the commit's short hash and looks for its manifest in the package registry. If there is none, the commit was never built on <code>main</code>, and the job stops.</li>
+  <li><strong>The main build passed.</strong> The commit's status (the result Forgejo records for the commit's checks) must be success. If it is missing or failed, the job stops.</li>
+  <li><strong>Every item in the manifest exists and matches.</strong> For each image, the staging tag resolves to the digest in the manifest. For each file, the package exists and its SHA-256 matches. If anything is missing or different, the job stops and lists the items.</li>
+  <li><strong>The version is free.</strong> If a release <code>vX.Y.Z</code> already exists, the job stops. A version is never overwritten.</li>
+</ol>
+<p>Only after all five checks pass does Stage D start. Checking everything first means a failed check leaves nothing half-published.</p>
+
+<h2>Stage D: promotion</h2>
+<p>Promotion copies, it does not rebuild. The order matters, because a release is the last thing that appears:</p>
+<ol class="steps">
+  <li><strong>Images.</strong> For each image, add the tag <code>vX.Y.Z</code> to the staging digest with <code>docker buildx imagetools create -t &lt;image&gt;:vX.Y.Z &lt;image&gt;:&lt;sha8&gt;</code>. Nothing is pulled or rebuilt; the registry only gets a new name for the same manifest. The same is copied to Harbor if the project publishes there.</li>
+  <li><strong>Files.</strong> Copy each file from <code>&lt;project&gt;/&lt;sha8&gt;/</code> to <code>&lt;project&gt;/vX.Y.Z/</code> in the package registry. The bytes are unchanged, so the manifest's checksums still hold.</li>
+  <li><strong>Release.</strong> Create the Forgejo release <code>vX.Y.Z</code> on the tag. Its notes are the commits since the previous release tag. Attach the files and <code>SHA256SUMS</code>.</li>
+</ol>
+<p>Images and files are copied first, and the release is created last. So when a release exists, everything it names already exists. If the job fails part-way, the next run finds the copies already made and carries on; each step must be safe to repeat.</p>
+
+<h2>Stage E: cleanup</h2>
+<p>A scheduled job (for example, nightly) deletes staging packages whose short hash is more than 12 hours old, and staging image tags that are not referenced by a release. It must never touch a version name (<code>vX.Y.Z</code>) or anything a release uses. The cleanup decides "referenced" by reading the release list, not by name patterns.</p>
+<p>Whether Forgejo's built-in package cleanup rules can express "older than 12 hours and not a version" is a question to check in the Forgejo docs for your version. If they cannot, the scheduled job does it.</p>
+
+<h2 id="contract">The contract for sibling projects</h2>
+<p>Each project provides the same three things, so one promotion script serves all of them:</p>
+<table>
+  <tr><th>Part</th><th>Where</th><th>What</th></tr>
+  <tr><td>Staging images</td><td><code>harbor.rand0m.me/public/&lt;project&gt;:&lt;sha8&gt;</code></td><td>Pushed by the <code>main</code> build. Tag is the short hash, never reused.</td></tr>
+  <tr><td>Staging files</td><td>package registry, <code>&lt;project&gt;/&lt;sha8&gt;/</code></td><td>Binaries, tarballs, checksums, each named exactly as it will be released.</td></tr>
+  <tr><td>Manifest</td><td><code>&lt;project&gt;/&lt;sha8&gt;/manifest.json</code></td><td>The list of images (name and digest) and files (name and SHA-256) that make up the build. Written last, so its presence means the build is complete.</td></tr>
+</table>
+<p>The manifest is what makes a tag check possible without guessing. An example for <code>ondaire</code> at <code>2a054eb6</code>:</p>
+<pre><code>{
+  "project": "ondaire",
+  "sha": "2a054eb6…",
+  "images": [
+    { "name": "harbor.rand0m.me/public/ondaire", "digest": "sha256:…" },
+    { "name": "harbor.rand0m.me/public/ondaire-site", "digest": "sha256:…" }
+  ],
+  "files": [
+    { "name": "ondaire-linux-amd64.tar.gz", "sha256": "…" },
+    { "name": "ondaire-linux-arm64.tar.gz", "sha256": "…" }
+  ]
+}</code></pre>
+<p>A project that cannot produce a file of this shape cannot use this flow, and should say so rather than invent its own.</p>
+
+<h2 id="decisions">Decisions, and what we gave up</h2>
+<table>
+  <tr><th>Decision</th><th>Why</th><th>Cost</th></tr>
+  <tr><td>Promote by copying, never rebuild on the tag</td><td>The shipped bytes are the tested bytes.</td><td>A release cannot fix a build problem. A problem means a new commit on <code>main</code>, then a new tag.</td></tr>
+  <tr><td>Staging lives in the registries, not run artifacts</td><td>Only the registries can be read by a later run.</td><td>Staging needs a cleanup job; the registries keep the names until it runs.</td></tr>
+  <tr><td>Version is the short hash in staging</td><td>It names the commit exactly and needs no counter.</td><td>The binary reports its short hash. Its <code>--version</code> is not the <code>vX.Y.Z</code> tag. (See the open question.)</td></tr>
+  <tr><td>Tag must point at a commit built on main</td><td>Only then is there a manifest to promote.</td><td>You cannot tag an old commit that was never built on main, or one whose staging has been cleaned up.</td></tr>
+  <tr><td>Versions are never overwritten</td><td>A downloaded file must keep its checksum.</td><td>A mistake is fixed by a new patch version, not by replacing a release.</td></tr>
+</table>
+
+<div class="try"><strong>Open question: what <code>--version</code> prints after promotion</strong>The binary is built once, on <code>main</code>, so it contains the short hash, not <code>vX.Y.Z</code>. Users reading <code>ondaire --version</code> will see <code>2a054eb6</code> on a v0.44.3 release. Two ways to fix it, neither chosen yet: (a) accept it, and have the release notes give the mapping from tag to short hash, which the manifest already holds; or (b) rebuild only the binaries on the tag and check that the result matches the staged build, which breaks the "copy, don't rebuild" rule. The recommendation is (a), with the release note showing both.</div>
+
+<h2 id="traps">Traps</h2>
+<table>
+  <tr><th>Situation</th><th>What happens</th></tr>
+  <tr><td>Tag pushed more than 12 hours after the main build</td><td>Staging has been cleaned up. The tag job fails with "no staging build for &lt;sha8&gt;". Fix: push a new commit to <code>main</code>, or re-run main's build for that commit, then tag.</td></tr>
+  <tr><td>Tag on a commit that was never on main</td><td>No manifest exists. The job fails at check 2.</td></tr>
+  <tr><td>A release run fails after copying images</td><td>The images now carry <code>vX.Y.Z</code> but no release exists. Re-running the tag job is safe: copies are repeated with the same digests.</td></tr>
+  <tr><td>Someone re-pushes the same tag to another commit</td><td>Refused. Tags are immutable by convention; the job also refuses if a release with that name exists.</td></tr>
+  <tr><td>A pre-release tag, such as <code>v0.36.0-rc1</code></td><td>Refused at check 1, before any build or copy.</td></tr>
+  <tr><td>Rebuilt main build for the same commit</td><td>Images under the same short hash must not change. The build should refuse to overwrite an existing staging tag, or the manifest digests would no longer match.</td></tr>
+</table>
+
+<h2>Where the code lives</h2>
+<p>For now the flow is implemented in each project that uses it, not in a shared repository. The reason: a shared copy would need a second repository checked out by every job, a pinned version, and the credentials passed through, and Forgejo's built-in mechanisms do not give a clean cut for that. <code>ondaire</code> is the first project. Its code is <code>scripts/release/</code>: <code>stage.sh</code> runs at the end of the <code>main</code> build, <code>promote.sh</code> runs on a tag, and <code>lib.sh</code> holds the shared helpers. <code>test.sh</code> runs both with stubbed <code>curl</code> and <code>docker</code>. A sibling project copies the scripts, and keeps its own workflows. The duplication is accepted until a second project proves where the boundary belongs.</p>
+
+<h2>Checklist for a new project</h2>
+<ol class="steps">
+  <li>The <code>main</code> workflow builds once, versions by short hash, and runs its checks before it publishes.</li>
+  <li>It pushes images tagged <code>:&lt;sha8&gt;</code> and files to the package registry under <code>&lt;project&gt;/&lt;sha8&gt;/</code>.</li>
+  <li>It writes <code>manifest.json</code> last, with image digests and file checksums.</li>
+  <li>Its release workflow triggers on <code>vX.Y.Z</code> tags only and calls the shared promotion, with no build step of its own.</li>
+  <li>It uses the registry credentials (<code>REGISTRY_USER</code>, <code>REGISTRY_TOKEN</code>), which can write packages, not the job's own token.</li>
+  <li>It has a cleanup schedule for staging, and a rule that never touches version names.</li>
+</ol>
+
+<h2>Verify before relying on it</h2>
+<ul>
+  <li>The Forgejo package registry's generic-package endpoints (upload, download, and listing), and whether the job token or only the bot account may write to them.</li>
+  <li>The commit status endpoint, which check 3 reads.</li>
+  <li>Whether <code>retention-days</code> accepts the value we use on this server version.</li>
+  <li>Whether a release can be created on a tag that was pushed by a token other than the owner's.</li>
+</ul>
+<p>The Forgejo reference for your version: <a href="https://forgejo.org/docs/latest/user/actions/reference/">forgejo.org/docs/latest/user/actions/reference</a>, and the <a href="https://forgejo.org/docs/latest/user/packages/">packages</a> section for the registry.</p>
+
+<div class="pager"><a href="../forgejo/design.html">← Design your pipeline (Forgejo guide)</a><span></span></div>
+</main>
+</body>
+</html>

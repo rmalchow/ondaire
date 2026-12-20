@@ -5,7 +5,7 @@
 #
 # Run from a checkout of the project at the tag, with full history (fetch-depth 0).
 # Env: REG_USER, REG_TOKEN (package + image write), RELEASE_TOKEN (repo write: releases),
-#      HARBOR_USER, HARBOR_PASSWORD (optional: also promote to Harbor's public project),
+#      HARBOR_USER, HARBOR_PASSWORD (Harbor, where the images are),
 #      plus the lib.sh settings.
 . "$(dirname "$0")/lib.sh"
 
@@ -18,7 +18,6 @@ step "1/6 tag: plain vX.Y.Z only"
 printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
   || die "$tag is not vX.Y.Z; pre-releases are not promoted"
 info "$tag"
-login_all
 
 step "2/6 commit: built on main"
 commit=$(git rev-parse "$tag^{commit}")
@@ -36,6 +35,8 @@ step "3/6 status: main's checks passed for this commit"
 state=$(curl -fsS -H "$auth_api" "$api/commits/$commit/status" | jq -r .state)
 [ "$state" = success ] || die "commit status is '$state', not success"
 info "state: success"
+
+login_all
 
 step "4/6 verify: every file and image in the manifest is there and matches"
 jq -r '.files[] | "\(.name) \(.sha256)"' "$tmp/manifest.json" | while read -r name want; do
@@ -60,11 +61,6 @@ step "6/6 promote: images, then files, then the release last"
 jq -r '.images[].name' "$tmp/manifest.json" | while read -r name; do
   docker buildx imagetools create -t "$name:$tag" "$name:$sha8" >/dev/null
   info "image $name:$tag"
-  if [ -n "${HARBOR_USER:-}" ]; then
-    hname=$(printf '%s' "$name" | sed 's|^git\.rand0m\.me/share/|harbor.rand0m.me/public/|')
-    docker buildx imagetools create -t "$hname:$tag" "$hname:$sha8" >/dev/null
-    info "image $hname:$tag"
-  fi
 done
 jq -r '.files[].name' "$tmp/manifest.json" | while read -r name; do
   pkg_put "$project" "$tag" "$tmp/$name"

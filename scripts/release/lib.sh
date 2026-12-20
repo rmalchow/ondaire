@@ -27,11 +27,9 @@ image_digest() {
   docker buildx imagetools inspect "$1" --format '{{json .Manifest.Digest}}' | tr -d '"'
 }
 
-# login_all: log in to git.rand0m.me, and to Harbor when HARBOR_USER is set.
+# login_all: images live in Harbor only. (Packages use REG_USER/REG_TOKEN over HTTP, not docker login.)
 login_all() {
-  step "log in to git.rand0m.me${HARBOR_USER:+ and Harbor}"
-  echo "$REG_TOKEN" | docker login git.rand0m.me -u "$REG_USER" --password-stdin >/dev/null
-  if [ -n "${HARBOR_USER:-}" ]; then
-    echo "${HARBOR_PASSWORD:?HARBOR_PASSWORD is not set}" | docker login harbor.rand0m.me -u "$HARBOR_USER" --password-stdin >/dev/null
-  fi
+  step "log in to Harbor"
+  echo "${HARBOR_PASSWORD:?HARBOR_PASSWORD is not set}" \
+    | docker login harbor.rand0m.me -u "${HARBOR_USER:?HARBOR_USER is not set}" --password-stdin >/dev/null
 }

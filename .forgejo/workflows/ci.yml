@@ -1,15 +1,14 @@
-# CI on git.rand0m.me (Forgejo Actions). The branch/main checks and images; the firmware builds are in firmware.yml
-# and the tag release (tarballs + SHA256SUMS on the Forgejo release) is in release.yml.
+# CI on git.rand0m.me (Forgejo Actions), one job on the "ondaire" runner (image git.rand0m.me/share/ci-ondaire).
 #
-#   branches, pull requests, main   check: web build (go:embed web/dist), go vet, go test, gofmt, arm64 cross-build;
-#                                   host-test: firmware logic tests on the host (gcc + mbedtls 3)
-#   main                            binaries linux/amd64 + linux/arm64, then images (linux/amd64 + linux/arm64)
-#                                   git.rand0m.me/share/ondaire and ondaire-site, tagged :<8-char sha> and :main
-#                                   also copied to harbor.rand0m.me/public/ondaire and ondaire-site (org variable HARBOR_USER,
-#                                   org secret HARBOR_PASSWORD)
-#   manual (workflow_dispatch)      as main, plus scripts/e2e.sh if asked for
+#   every push and pull request   web build (go:embed web/dist), go vet, go test, gofmt, binaries (linux amd64 + arm64),
+#                                 host test (firmware logic on the host, mbedtls 3.6)
+#   main only                     firmware for the ten boards (one build of esp32/, ccache across them), then the release
+#                                 files and the two images (linux/amd64; buildah, rootless), pushed to Harbor under the
+#                                 8-char SHA and :main, then staged to the package registry (scripts/release/stage.sh)
+#   manual (workflow_dispatch)    as above, plus scripts/e2e.sh if asked for
 #
-# Registry login: org variable REGISTRY_USER + org secret REGISTRY_TOKEN on "share" (account share-ci-bot).
+# Registry login: org variables REGISTRY_USER, HARBOR_USER and org secrets REGISTRY_TOKEN, HARBOR_PASSWORD on "share".
+# The job runs with seccomp and apparmor unconfined (set on the runner): buildah needs both to run RUN steps.
 name: ci
 on:
   push:
@@ -28,28 +27,31 @@ env:
   GOFLAGS: -buildvcs=false
 
 jobs:
-  check:
-    runs-on: docker
-    container: { image: "git.rand0m.me/share/ci-go:latest" }
+  build:
+    name: Build and stage
+    runs-on: ondaire
+    container: { image: "git.rand0m.me/share/ci-ondaire:latest" }
+    env:
+      IDF_TARGET: esp32s3   # replaces `idf.py set-target`, which runs a fullclean first
+      IDF_CCACHE_ENABLE: "1"
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/cache@v4
-        with:
-          path: |
-            /go/pkg/mod
-            /root/.cache/go-build
-            /root/.npm
-          key: ondaire-${{ hashFiles('go.sum', 'web/package-lock.json') }}
-          restore-keys: ondaire-
+
       - name: Web build (embedded into the binary)
         run: cd web && npm ci --no-audit --no-fund && npm run build
-      - run: go vet ./...
-      - run: go test ./...
+
+      - name: go vet
+        run: go vet ./...
+
+      - name: go test
+        run: go test ./...
+
       - name: gofmt
         run: |
           out="$(gofmt -l cmd internal *.go | grep -vE "node_modules" || true)"
           if [ -n "$out" ]; then echo "gofmt:"; echo "$out"; exit 1; fi
-      - name: Binaries
+
+      - name: Binaries (linux amd64 and arm64)
         run: |
           set -eu
           ver="${GITHUB_SHA:0:8}"
@@ -57,54 +59,33 @@ jobs:
             GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$ver" -o "bin/ondaire-linux-$arch" ./cmd/ondaire
           done
           ls -l bin/
-      - name: Keep the binaries for the images
-        if: github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@v3
-        with:
-          name: bin
-          path: bin/
-          retention-days: 1   # only passes files to the images job; the staged build lives in the registries
 
-  host-test:
-    runs-on: docker
-    container: { image: "git.rand0m.me/share/ci-go:latest" }   # Debian trixie: libmbedtls-dev is 3.6
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
-          apt-get update -qq
-          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends libmbedtls-dev >/dev/null
-          ./esp32/test/host/run.sh
+      - name: Host test (firmware logic, mbedtls 3.6 from the image)
+        run: |
+          set -eu
+          CC="cc -I/opt/mbedtls3/include -L/opt/mbedtls3/lib -Wl,-rpath,/opt/mbedtls3/lib" ./esp32/test/host/run.sh
 
-  e2e:
-    if: github.event_name == 'workflow_dispatch' && inputs.e2e
-    runs-on: docker
-    container: { image: "git.rand0m.me/share/ci-go:latest" }
-    steps:
-      - uses: actions/checkout@v4
-      - run: |
+      - name: e2e
+        if: github.event_name == 'workflow_dispatch' && inputs.e2e
+        run: |
+          set -eu
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends jq python3 libopus0 libasound2 >/dev/null
           cd web && npm ci --no-audit --no-fund && npm run build && cd ..
           ./scripts/e2e.sh
 
-  firmware:
-    name: Firmware (ten boards)
-    if: github.ref == 'refs/heads/main'
-    needs: [check]
-    runs-on: docker
-    container: { image: "git.rand0m.me/share/ci-ondaire:latest" }   # ESP-IDF 5.4 with node (for upload-artifact)
-    env:
-      IDF_TARGET: esp32s3   # replaces `idf.py set-target`, which runs a fullclean first
-    steps:
-      - name: Check out
-        uses: actions/checkout@v4
-      - name: Prepare the components from the image
+      # ---- main only: firmware, images, staging ----
+
+      - name: Firmware - prepare the components from the image
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           # Components come from the image (resolved at its build, see ci-images/ci-ondaire): no download here.
           cp -r /opt/ondaire-deps/managed_components /opt/ondaire-deps/dependencies.lock esp32/
-          mkdir -p esp32/out
-      - name: Build esp32s3-supermini
+          mkdir -p fw/firmware
+
+      - name: Firmware - esp32s3-supermini
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -113,9 +94,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-zero
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-zero
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -124,9 +107,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-amped-plus
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-amped-plus
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -135,9 +120,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-hifi
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-hifi
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -146,9 +133,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-amped
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-amped
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -157,9 +146,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-loud
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-loud
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -168,9 +159,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-hifi-plus
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-hifi-plus
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -179,9 +172,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-louder
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-louder
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -190,9 +185,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-louder-plus
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-louder-plus
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -201,9 +198,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Build esp32s3-loud-plus
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
+
+      - name: Firmware - esp32s3-loud-plus
+        if: github.ref == 'refs/heads/main'
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -212,31 +211,11 @@ jobs:
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
-          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
-      - name: Keep the images for the staging job
-        if: always()
-        uses: actions/upload-artifact@v3
-        with:
-          name: firmware
-          path: esp32/out/
-          retention-days: 1
+          cp "build-$b/ondaire-fw-$b.bin" "../fw/firmware/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "../fw/firmware/ondaire-app-$b.bin"
 
-  images:
-    name: Build and stage main
-    if: github.ref == 'refs/heads/main'
-    needs: [check, host-test, firmware]
-    runs-on: ubuntu-latest   # = git.rand0m.me/share/ci-build (docker + buildx; the host daemon builds)
-    steps:
-      - name: Check out
-        uses: actions/checkout@v4
-      - name: Get the binaries from the checks
-        uses: actions/download-artifact@v3
-        with: { name: bin, path: bin/ }
-      - name: Get the firmware from the firmware job
-        uses: actions/download-artifact@v3
-        with: { name: firmware, path: fw/firmware/ }
-      - name: Build, push and stage the main build
+      - name: Release files, images, and staging
+        if: github.ref == 'refs/heads/main'
         env:
           RUN_ID: ${{ github.run_id }}
           REG_USER: ${{ vars.REGISTRY_USER }}

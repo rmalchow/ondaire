@@ -2,21 +2,19 @@
 # The main build of one commit: the two images (pushed under the short hash, to Harbor), the
 # release files (binary tarballs, Home Assistant zip, SHA256SUMS), then stage.sh uploads them with manifest.json.
 #
-# Run from the checkout, with bin/ holding the linux binaries from the check job.
+# Runs in the ci-ondaire image with no docker daemon: buildah builds the images (rootless, vfs storage, chroot
+# isolation), crane and the docker login read the registry credentials. linux/amd64 only.
+#
+# Run from the checkout, with bin/ holding the linux binaries and fw/firmware/ the firmware images.
 # Env: GITHUB_SHA, RUN_ID, REG_USER, REG_TOKEN, HARBOR_USER, HARBOR_PASSWORD.
 . "$(dirname "$0")/lib.sh"
 
 sha=${GITHUB_SHA:?}
 sha8=$(printf '%s' "$sha" | cut -c1-8)
-builder="ondaire-$RUN_ID"
 root=$PWD
 : "${HARBOR_USER:?HARBOR_USER is not set}"
 
 login_all
-step "set up the builder (arm64 through QEMU)"
-docker run --privileged --rm tonistiigi/binfmt --install arm64 >/dev/null
-docker buildx create --name "$builder" >/dev/null
-trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
 
 step "release files: binary tarballs, Home Assistant zip, SHA256SUMS"
 rm -rf dist && mkdir dist
@@ -31,19 +29,24 @@ done
 (cd dist && sha256sum ondaire-hacs.zip > ondaire-hacs.zip.sha256 && sha256sum ondaire-linux-*.tar.gz ondaire-hacs.zip > SHA256SUMS)
 info "dist/ondaire-hacs.zip"
 
-# build_push <dockerfile> <context> <name> [build args...]: one push to Harbor, under the short hash and main.
+# build_push <dockerfile> <context> <name> [build args...]: one build with buildah, pushed to Harbor
+# under the short hash and main.
 build_push() {
   df=$1; ctx=$2; name=$3; shift 3
   step "image harbor.rand0m.me/public/$name:$sha8"
-  docker buildx build --builder "$builder" --platform linux/amd64,linux/arm64 -f "$df" --push \
-    -t "harbor.rand0m.me/public/$name:$sha8" -t "harbor.rand0m.me/public/$name:main" "$@" "$ctx"
+  buildah --storage-driver vfs bud --isolation chroot --build-arg TARGETARCH=amd64 \
+    -f "$df" -t "harbor.rand0m.me/public/$name:$sha8" -t "harbor.rand0m.me/public/$name:main" "$@" "$ctx"
+  for tag in "$sha8" main; do
+    buildah --storage-driver vfs push --creds "$HARBOR_USER:$HARBOR_PASSWORD" \
+      "harbor.rand0m.me/public/$name:$tag" "docker://harbor.rand0m.me/public/$name:$tag" >/dev/null
+  done
 }
 build_push docker/Dockerfile . ondaire
 
-step "firmware: the boards whose jobs succeeded (others are left out)"
+step "firmware: the boards built in this job"
 mkdir -p site/src/assets/firmware
-for f in fw/*/ondaire-fw-*.bin fw/*/ondaire-app-*.bin; do
-  [ -f "$f" ] || continue
+for f in fw/firmware/ondaire-fw-*.bin fw/firmware/ondaire-app-*.bin; do
+  [ -f "$f" ] || die "missing $f"
   cp "$f" dist/
   cp "$f" site/src/assets/firmware/
   info "$(basename "$f")"

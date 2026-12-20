@@ -27,7 +27,7 @@ includes it.)
 
 The official master image **bakes in go-librespot** — Spotify Connect works out of
 the box, nothing to download. It's built on the upstream
-[`ghcr.io/devgianlu/go-librespot:v0.7.3`](https://github.com/devgianlu/go-librespot/pkgs/container/go-librespot)
+[`ghcr.io/devgianlu/go-librespot:v0.10.8`](https://github.com/devgianlu/go-librespot/pkgs/container/go-librespot)
 image, so the binary is already on `PATH` inside the container. Just persist `/data`
 so the Spotify login survives upgrades. See the
 [NAS / master scenario](scenarios/nas-master.md#the-fastest-path-docker).
@@ -42,7 +42,8 @@ go-librespot is a separate, open-source project:
 - **Prebuilt binaries:** [**releases → latest**](https://github.com/devgianlu/go-librespot/releases/latest)
   (Linux `amd64` / `arm64`, macOS, …)
 
-ondaire is verified against **go-librespot 0.7.3** — match that release or newer.
+ondaire is verified against **go-librespot 0.10.8** — match that release or newer. Older
+releases (0.7.3 and below) can no longer log in to Spotify.
 
 ### 1. Get the binary
 

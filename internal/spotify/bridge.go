@@ -8,7 +8,7 @@
 //
 // go-librespot is config-driven; we pass everything as `-c field=value` overrides
 // (no config file): device_name, the localhost event API (server.*), and the pipe
-// audio backend. Verified against go-librespot 0.7.3.
+// audio backend. Verified against go-librespot 0.10.8 (0.7.3 can no longer log in).
 package spotify
 
 import (

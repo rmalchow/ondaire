@@ -1,6 +1,6 @@
 # Release on a tag. Promotes the staged build of the tagged commit; it never builds.
 #
-# The main build (ci.yml, job "images") pushed the images as <sha8> and the files and manifest.json under
+# The main build (ci.yml, job "build", on main) pushed the images as <sha8> and the files and manifest.json under
 # ondaire/<sha8>/ in the package registry. This job checks the tagged commit and moves that build to its version name.
 # The checks and the copies are in scripts/release/promote.sh, which prints numbered steps for the log.
 #
@@ -18,8 +18,8 @@ on:
 jobs:
   promote:
     name: Promote a tagged build to a release
-    runs-on: docker
-    container: { image: "git.rand0m.me/share/ci-build:latest" }   # jq, git, docker with buildx
+    runs-on: ondaire
+    container: { image: "git.rand0m.me/share/ci-ondaire:latest" }   # jq, git, crane; the images are copied with crane
     steps:
       - name: Check out the tag (full history)
         uses: actions/checkout@v4

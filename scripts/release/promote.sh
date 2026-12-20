@@ -63,7 +63,7 @@ info "free"
 
 step "6/6 promote: images, then files, then the release last"
 jq -r '.images[].name' "$tmp/manifest.json" | while read -r name; do
-  docker buildx imagetools create -t "$name:$tag" "$name:$sha8" >/dev/null
+  crane tag "$name:$sha8" "$tag"   # copies the manifest list (both architectures), no daemon
   info "image $name:$tag"
 done
 jq -r '.files[].name' "$tmp/manifest.json" | while read -r name; do

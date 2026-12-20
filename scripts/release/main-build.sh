@@ -29,16 +29,24 @@ done
 (cd dist && sha256sum ondaire-hacs.zip > ondaire-hacs.zip.sha256 && sha256sum ondaire-linux-*.tar.gz ondaire-hacs.zip > SHA256SUMS)
 info "dist/ondaire-hacs.zip"
 
-# build_push <dockerfile> <context> <name> [build args...]: one build with buildah, pushed to Harbor
-# under the short hash and main.
+# build_push <dockerfile> <context> <name> [build args...]: one multi-arch image (linux/amd64 and linux/arm64)
+# built with buildah, pushed to Harbor as a manifest list under the short hash and main. The arm64 steps run
+# under qemu, which the runner's host registers (binfmt); the build stages that do not run code (the site's
+# generator, the Go binary copies) use the build platform, amd64.
 build_push() {
   df=$1; ctx=$2; name=$3; shift 3
-  step "image harbor.rand0m.me/public/$name:$sha8"
-  buildah --storage-driver vfs bud --isolation chroot --build-arg TARGETARCH=amd64 \
-    -f "$df" -t "harbor.rand0m.me/public/$name:$sha8" -t "harbor.rand0m.me/public/$name:main" "$@" "$ctx"
+  list="list-$name"
+  step "image harbor.rand0m.me/public/$name:$sha8 (linux/amd64, linux/arm64)"
+  buildah --storage-driver vfs manifest rm "$list" >/dev/null 2>&1 || true
+  buildah --storage-driver vfs manifest create "$list" >/dev/null
+  for arch in amd64 arm64; do
+    buildah --storage-driver vfs bud --isolation chroot --arch "$arch" \
+      --build-arg TARGETARCH="$arch" --build-arg BUILDPLATFORM=linux/amd64 \
+      --manifest "$list" -f "$df" "$@" "$ctx"
+  done
   for tag in "$sha8" main; do
-    buildah --storage-driver vfs push --creds "$HARBOR_USER:$HARBOR_PASSWORD" \
-      "harbor.rand0m.me/public/$name:$tag" "docker://harbor.rand0m.me/public/$name:$tag" >/dev/null
+    buildah --storage-driver vfs manifest push --all --creds "$HARBOR_USER:$HARBOR_PASSWORD" \
+      "$list" "docker://harbor.rand0m.me/public/$name:$tag" >/dev/null
   done
 }
 build_push docker/Dockerfile . ondaire

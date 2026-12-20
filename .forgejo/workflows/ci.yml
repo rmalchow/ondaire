@@ -87,10 +87,55 @@ jobs:
           cd web && npm ci --no-audit --no-fund && npm run build && cd ..
           ./scripts/e2e.sh
 
+  firmware:
+    name: Firmware ${{ matrix.board }}
+    if: github.ref == 'refs/heads/main'
+    needs: [check]
+    runs-on: docker
+    container: { image: "git.rand0m.me/share/ci-idf:latest" }   # ESP-IDF 5.4 with node (for upload-artifact)
+    # A board that does not build is left out of the release; the flasher shows it as not built.
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { board: esp32s3-supermini, target: esp32s3 }
+          - { board: esp32s3-zero, target: esp32s3 }
+          - { board: esp32s3-amped-plus, target: esp32s3 }
+          - { board: esp32s3-hifi, target: esp32s3 }
+          - { board: esp32s3-amped, target: esp32s3 }
+          - { board: esp32s3-loud, target: esp32s3 }
+          - { board: esp32s3-hifi-plus, target: esp32s3 }
+          - { board: esp32s3-louder, target: esp32s3 }
+          - { board: esp32s3-louder-plus, target: esp32s3 }
+          - { board: esp32s3-loud-plus, target: esp32s3 }
+    steps:
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Build the merged image and the app-only image
+        run: |
+          set -eu
+          . "$IDF_PATH/export.sh" >/dev/null
+          cd esp32
+          b=${{ matrix.board }}
+          args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
+          idf.py $args set-target "${{ matrix.target }}"
+          idf.py $args build
+          idf.py $args merge-bin -o "ondaire-fw-$b.bin"
+          mkdir -p out
+          cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
+          cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
+      - name: Keep the images for the staging job
+        uses: actions/upload-artifact@v3
+        with:
+          name: firmware-${{ matrix.board }}
+          path: esp32/out/
+          retention-days: 1
+
   images:
     name: Build and stage main
     if: github.ref == 'refs/heads/main'
-    needs: [check, host-test]
+    needs: [check, host-test, firmware]
     runs-on: ubuntu-latest   # = git.rand0m.me/share/ci-build (docker + buildx; the host daemon builds)
     steps:
       - name: Check out
@@ -98,6 +143,9 @@ jobs:
       - name: Get the binaries from the checks
         uses: actions/download-artifact@v3
         with: { name: bin, path: bin/ }
+      - name: Get the firmware from the firmware jobs
+        uses: actions/download-artifact@v3
+        with: { path: fw/ }
       - name: Build, push and stage the main build
         env:
           RUN_ID: ${{ github.run_id }}

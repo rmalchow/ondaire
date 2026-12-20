@@ -40,6 +40,15 @@ build_push() {
 }
 build_push docker/Dockerfile . ondaire
 
+step "firmware: the boards whose jobs succeeded (others are left out)"
+mkdir -p site/src/assets/firmware
+for f in fw/*/ondaire-fw-*.bin fw/*/ondaire-app-*.bin; do
+  [ -f "$f" ] || continue
+  cp "$f" dist/
+  cp "$f" site/src/assets/firmware/
+  info "$(basename "$f")"
+done
+
 step "site files, then the site image"
 mkdir -p site/src/assets/downloads
 cp dist/*.tar.gz dist/ondaire-hacs.zip dist/ondaire-hacs.zip.sha256 site/src/assets/downloads/

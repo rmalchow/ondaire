@@ -116,6 +116,8 @@ jobs:
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
+          # Components come from the image (resolved at its build, see ci-images/ci-idf): no download here.
+          cp -r /opt/ondaire-deps/managed_components /opt/ondaire-deps/dependencies.lock esp32/
           cd esp32
           b=${{ matrix.board }}
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"

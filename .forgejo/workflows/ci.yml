@@ -1,7 +1,5 @@
-# CI on git.rand0m.me (Forgejo Actions). Replaces the branch/main half of .gitlab-ci.yml; the firmware builds are in
-# firmware.yml. The release half (tags vX.Y.Z: GitHub-style release with binaries + HACS zip + notes, firmware
-# catalog, Harbor images) is NOT ported yet: the release step and the OTA catalog pointed at GitLab job artifacts
-# and move to Forgejo release attachments in a separate change.
+# CI on git.rand0m.me (Forgejo Actions). The branch/main checks and images; the firmware builds are in firmware.yml
+# and the tag release (tarballs + SHA256SUMS on the Forgejo release) is in release.yml.
 #
 #   branches, pull requests, main   check: web build (go:embed web/dist), go vet, go test, gofmt, arm64 cross-build;
 #                                   host-test: firmware logic tests on the host (gcc + mbedtls 3)

@@ -25,6 +25,12 @@ jobs:
       - name: Web build (embedded into the binary)
         run: cd web && npm ci --no-audit --no-fund && npm run build
 
+      - name: Only plain release tags publish
+        run: |
+          # A pre-release tag (v1.2.3-rc1) fails here on purpose: later steps do not run, nothing is published.
+          echo "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
+            || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z; not publishing"; exit 1; }
+
       - name: Tarballs and checksums
         run: |
           set -eu
@@ -54,8 +60,9 @@ jobs:
             "$tag" "${prev:-the first release}" "$(git log --no-merges --format='- %s' "$range")")"
           body="$(jq -n --arg tag "$tag" --arg name "Ondaire $tag" --arg body "$notes" \
             '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}')"
-          id="$(curl -fsS -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
-            -d "$body" "$API/releases" | jq -r .id)"
+          resp="$(curl -fsS -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
+            -d "$body" "$API/releases")"
+          id="$(printf '%s' "$resp" | jq -er .id)"
           for f in dist/*; do
             curl -fsS -X POST -H "Authorization: token $TOKEN" -F "attachment=@$f" \
               "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null

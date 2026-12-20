@@ -93,6 +93,8 @@ jobs:
     needs: [check]
     runs-on: docker
     container: { image: "git.rand0m.me/share/ci-idf:latest" }   # ESP-IDF 5.4 with node (for upload-artifact)
+    env:
+      IDF_TARGET: esp32s3   # replaces `idf.py set-target`, which runs a fullclean first
     steps:
       - name: Check out
         uses: actions/checkout@v4
@@ -109,7 +111,6 @@ jobs:
           cd esp32
           b=esp32s3-supermini
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -121,7 +122,6 @@ jobs:
           cd esp32
           b=esp32s3-zero
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -133,7 +133,6 @@ jobs:
           cd esp32
           b=esp32s3-amped-plus
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -145,7 +144,6 @@ jobs:
           cd esp32
           b=esp32s3-hifi
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -157,7 +155,6 @@ jobs:
           cd esp32
           b=esp32s3-amped
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -169,7 +166,6 @@ jobs:
           cd esp32
           b=esp32s3-loud
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -181,7 +177,6 @@ jobs:
           cd esp32
           b=esp32s3-hifi-plus
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -193,7 +188,6 @@ jobs:
           cd esp32
           b=esp32s3-louder
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -205,7 +199,6 @@ jobs:
           cd esp32
           b=esp32s3-louder-plus
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
@@ -217,7 +210,6 @@ jobs:
           cd esp32
           b=esp32s3-loud-plus
           args="-B build-$b -DBOARD=$b -DSDKCONFIG=build-$b/sdkconfig"
-          idf.py $args set-target esp32s3
           idf.py $args build
           idf.py $args merge-bin -o "ondaire-fw-$b.bin"
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"

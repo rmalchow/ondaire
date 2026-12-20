@@ -61,10 +61,11 @@ code=$(curl -s -o /dev/null -w '%{http_code}' -H "$auth_api" "$api/releases/tags
 [ "$code" = 404 ] || die "release $tag already exists (HTTP $code); versions are never overwritten"
 info "free"
 
-step "6/6 promote: images, then files, then the release last"
+step "6/6 promote: images (version tag and latest), then files, then the release last"
 jq -r '.images[].name' "$tmp/manifest.json" | while read -r name; do
   crane tag "$name:$sha8" "$tag"   # copies the manifest list (both architectures), no daemon
-  info "image $name:$tag"
+  crane tag "$name:$sha8" latest   # latest follows the newest release
+  info "image $name:$tag (and latest)"
 done
 jq -r '.files[].name' "$tmp/manifest.json" | while read -r name; do
   pkg_put "$project" "$tag" "$tmp/$name"

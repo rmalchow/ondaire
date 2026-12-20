@@ -7,6 +7,8 @@
 #                                   host-test: firmware logic tests on the host (gcc + mbedtls 3)
 #   main                            binaries linux/amd64 + linux/arm64, then images (linux/amd64 + linux/arm64)
 #                                   git.rand0m.me/share/ondaire and ondaire-site, tagged :<8-char sha> and :main
+#                                   also copied to harbor.rand0m.me/public/ondaire and ondaire-site (org variable HARBOR_USER,
+#                                   org secret HARBOR_PASSWORD)
 #   manual (workflow_dispatch)      as main, plus scripts/e2e.sh if asked for
 #
 # Registry login: org variable REGISTRY_USER + org secret REGISTRY_TOKEN on "share" (account share-ci-bot).
@@ -100,6 +102,15 @@ jobs:
           REGISTRY_USER: ${{ vars.REGISTRY_USER }}
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: echo "$REGISTRY_TOKEN" | docker login git.rand0m.me -u "$REGISTRY_USER" --password-stdin
+      - name: Log in to Harbor
+        env:
+          HARBOR_USER: ${{ vars.HARBOR_USER }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: |
+          if [ -z "$HARBOR_USER" ] || [ -z "$HARBOR_PASSWORD" ]; then
+            echo "missing org variable HARBOR_USER or org secret HARBOR_PASSWORD on share"; exit 1
+          fi
+          echo "$HARBOR_PASSWORD" | docker login harbor.rand0m.me -u "$HARBOR_USER" --password-stdin
       - name: Builder (QEMU for linux/arm64)
         run: |
           docker run --privileged --rm tonistiigi/binfmt --install arm64
@@ -110,6 +121,8 @@ jobs:
           img=git.rand0m.me/share/ondaire
           docker buildx build --builder "ondaire-${{ github.run_id }}" --platform linux/amd64,linux/arm64 \
             -f docker/Dockerfile -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" --push .
+          # Same manifests, copied to Harbor (public project); no rebuild.
+          docker buildx imagetools create -t "harbor.rand0m.me/public/ondaire:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire:main" "$img:${GITHUB_SHA:0:8}"
       - name: ondaire-site (with the binaries as downloads; firmware only comes with releases)
         run: |
           set -eu
@@ -125,6 +138,7 @@ jobs:
           docker buildx build --builder "ondaire-${{ github.run_id }}" --platform linux/amd64,linux/arm64 \
             --build-arg VER="${GITHUB_SHA:0:8}" --build-arg SOURCE_DATE_EPOCH="$sde" \
             -f site/Dockerfile -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" --push site
+          docker buildx imagetools create -t "harbor.rand0m.me/public/ondaire-site:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire-site:main" "$img:${GITHUB_SHA:0:8}"
       - name: Remove the builder
         if: always()
         run: docker buildx rm "ondaire-${{ github.run_id }}" >/dev/null 2>&1 || true

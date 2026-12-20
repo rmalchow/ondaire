@@ -98,68 +98,11 @@ jobs:
       - name: Get the binaries from the checks
         uses: actions/download-artifact@v3
         with: { name: bin, path: bin/ }
-      - name: Log in to git.rand0m.me
+      - name: Build, push and stage the main build
         env:
-          REGISTRY_USER: ${{ vars.REGISTRY_USER }}
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: echo "$REGISTRY_TOKEN" | docker login git.rand0m.me -u "$REGISTRY_USER" --password-stdin
-      - name: Log in to Harbor
-        env:
-          HARBOR_USER: ${{ vars.HARBOR_USER }}
-          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
-        run: |
-          if [ -z "$HARBOR_USER" ] || [ -z "$HARBOR_PASSWORD" ]; then
-            echo "missing org variable HARBOR_USER or org secret HARBOR_PASSWORD on share"; exit 1
-          fi
-          echo "$HARBOR_PASSWORD" | docker login harbor.rand0m.me -u "$HARBOR_USER" --password-stdin
-      - name: Builder (QEMU for linux/arm64)
-        run: |
-          docker run --privileged --rm tonistiigi/binfmt --install arm64
-          docker buildx create --name "ondaire-${{ github.run_id }}"
-      - name: "1/4 Image ondaire (short-hash tag on git.rand0m.me and Harbor)"
-        run: |
-          set -eu
-          img=git.rand0m.me/share/ondaire
-          docker buildx build --builder "ondaire-${{ github.run_id }}" --platform linux/amd64,linux/arm64 \
-            -f docker/Dockerfile --push \
-            -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" \
-            -t "harbor.rand0m.me/public/ondaire:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire:main" .
-      - name: "2/4 Release files: binary tarballs, Home Assistant zip, SHA256SUMS"
-        run: |
-          set -eu
-          root=$PWD
-          rm -rf dist && mkdir dist
-          for b in bin/ondaire-linux-*; do
-            arch=${b#bin/ondaire-linux-}
-            t=$(mktemp -d); cp "$b" "$t/ondaire"; chmod 755 "$t/ondaire"
-            tar -C "$t" -czf "dist/ondaire-linux-$arch.tar.gz" ondaire; rm -rf "$t"
-          done
-          # The Home Assistant zip holds only the ondaire/ folder: it unpacks into <config>/custom_components/.
-          (cd integrations/homeassistant/custom_components && zip -qr "$root/dist/ondaire-hacs.zip" ondaire -x '*/__pycache__/*')
-          (cd dist && sha256sum ondaire-hacs.zip > ondaire-hacs.zip.sha256)
-          (cd dist && sha256sum ondaire-linux-*.tar.gz ondaire-hacs.zip > SHA256SUMS)
-          ls -l dist
-      - name: "3/4 Image ondaire-site (serves the tarballs and the install scripts)"
-        run: |
-          set -eu
-          img=git.rand0m.me/share/ondaire-site
-          mkdir -p site/src/assets/downloads
-          cp dist/*.tar.gz dist/ondaire-hacs.zip dist/ondaire-hacs.zip.sha256 site/src/assets/downloads/
-          cp scripts/get.sh site/get.sh
-          cp scripts/ondaire-hacs.sh site/ondaire-hacs.sh
-          sde=$(git log -1 --format=%ct)
-          docker buildx build --builder "ondaire-${{ github.run_id }}" --platform linux/amd64,linux/arm64 \
-            --build-arg VER="${GITHUB_SHA:0:8}" --build-arg SOURCE_DATE_EPOCH="$sde" \
-            -f site/Dockerfile --push \
-            -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" \
-            -t "harbor.rand0m.me/public/ondaire-site:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire-site:main" site
-      - name: "4/4 Stage the build for release (files, image digests, manifest.json)"
-        env:
+          RUN_ID: ${{ github.run_id }}
           REG_USER: ${{ vars.REGISTRY_USER }}
           REG_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: |
-          sh scripts/release/stage.sh ondaire dist \
-            git.rand0m.me/share/ondaire:${GITHUB_SHA:0:8} git.rand0m.me/share/ondaire-site:${GITHUB_SHA:0:8}
-      - name: Remove the builder
-        if: always()
-        run: docker buildx rm "ondaire-${{ github.run_id }}" >/dev/null 2>&1 || true
+          HARBOR_USER: ${{ vars.HARBOR_USER }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: sh scripts/release/main-build.sh

@@ -18,6 +18,7 @@ step "1/6 tag: plain vX.Y.Z only"
 printf '%s' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
   || die "$tag is not vX.Y.Z; pre-releases are not promoted"
 info "$tag"
+login_all
 
 step "2/6 commit: built on main"
 commit=$(git rev-parse "$tag^{commit}")

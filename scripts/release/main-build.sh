@@ -1,0 +1,54 @@
+#!/bin/sh
+# The main build of one commit: the two images (pushed under the short hash, to git.rand0m.me and Harbor), the
+# release files (binary tarballs, Home Assistant zip, SHA256SUMS), then stage.sh uploads them with manifest.json.
+#
+# Run from the checkout, with bin/ holding the linux binaries from the check job.
+# Env: GITHUB_SHA, RUN_ID, REG_USER, REG_TOKEN, HARBOR_USER, HARBOR_PASSWORD.
+. "$(dirname "$0")/lib.sh"
+
+sha=${GITHUB_SHA:?}
+sha8=$(printf '%s' "$sha" | cut -c1-8)
+builder="ondaire-$RUN_ID"
+root=$PWD
+: "${HARBOR_USER:?HARBOR_USER is not set}"
+
+login_all
+step "set up the builder (arm64 through QEMU)"
+docker run --privileged --rm tonistiigi/binfmt --install arm64 >/dev/null
+docker buildx create --name "$builder" >/dev/null
+trap 'docker buildx rm "$builder" >/dev/null 2>&1 || true' EXIT
+
+step "release files: binary tarballs, Home Assistant zip, SHA256SUMS"
+rm -rf dist && mkdir dist
+for b in bin/ondaire-linux-*; do
+  arch=${b#bin/ondaire-linux-}
+  t=$(mktemp -d); cp "$b" "$t/ondaire"; chmod 755 "$t/ondaire"
+  tar -C "$t" -czf "dist/ondaire-linux-$arch.tar.gz" ondaire; rm -rf "$t"
+  info "dist/ondaire-linux-$arch.tar.gz"
+done
+# The zip holds only the ondaire/ folder: it unpacks into <config>/custom_components/.
+(cd integrations/homeassistant/custom_components && zip -qr "$root/dist/ondaire-hacs.zip" ondaire -x '*/__pycache__/*')
+(cd dist && sha256sum ondaire-hacs.zip > ondaire-hacs.zip.sha256 && sha256sum ondaire-linux-*.tar.gz ondaire-hacs.zip > SHA256SUMS)
+info "dist/ondaire-hacs.zip"
+
+# build_push <dockerfile> <context> <name> [build args...]: one push, both registries, both tags.
+build_push() {
+  df=$1; ctx=$2; name=$3; shift 3
+  step "image $name:$sha8 (git.rand0m.me and Harbor)"
+  docker buildx build --builder "$builder" --platform linux/amd64,linux/arm64 -f "$df" --push \
+    -t "git.rand0m.me/share/$name:$sha8" -t "git.rand0m.me/share/$name:main" \
+    -t "harbor.rand0m.me/public/$name:$sha8" -t "harbor.rand0m.me/public/$name:main" "$@" "$ctx"
+}
+build_push docker/Dockerfile . ondaire
+
+step "site files, then the site image"
+mkdir -p site/src/assets/downloads
+cp dist/*.tar.gz dist/ondaire-hacs.zip dist/ondaire-hacs.zip.sha256 site/src/assets/downloads/
+cp scripts/get.sh site/get.sh
+cp scripts/ondaire-hacs.sh site/ondaire-hacs.sh
+build_push site/Dockerfile site ondaire-site \
+  --build-arg VER="$sha8" --build-arg SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)"
+
+step "stage the build: files, digests, manifest.json"
+sh "$root/scripts/release/stage.sh" ondaire "$root/dist" \
+  "git.rand0m.me/share/ondaire:$sha8" "git.rand0m.me/share/ondaire-site:$sha8"

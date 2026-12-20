@@ -2,8 +2,8 @@
 # (each holds ./ondaire, as the site's install steps expect), writes SHA256SUMS, and creates the
 # Forgejo release with them attached. The release notes are the commits since the previous v* tag.
 #
-# Uses the job's own token (github.token, which Forgejo Actions provides as GITHUB_TOKEN); it needs
-# write access to releases on this repo.
+# Authenticates to the Forgejo API with org secret RELEASE_TOKEN on "share": a token of the share-ci-bot
+# account with repository write (releases). The job's own token is not used: it cannot write here.
 name: release
 on:
   push:
@@ -42,10 +42,11 @@ jobs:
 
       - name: Create the release and attach the tarballs
         env:
-          TOKEN: ${{ github.token }}
+          TOKEN: ${{ secrets.RELEASE_TOKEN }}
           API: https://git.rand0m.me/api/v1/repos/${{ github.repository }}
         run: |
           set -eu
+          if [ -z "$TOKEN" ]; then echo "missing org secret RELEASE_TOKEN on share"; exit 1; fi
           tag="$GITHUB_REF_NAME"
           prev="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -1 || true)"
           if [ -n "$prev" ]; then range="$prev..$tag"; else range="$tag"; fi

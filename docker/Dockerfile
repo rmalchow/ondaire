@@ -25,7 +25,7 @@ RUN cp "/bin-in/ondaire-linux-${TARGETARCH}" /ondaire && chmod +x /ondaire
 
 # Runtime = upstream go-librespot (alpine; go-librespot on PATH + audio libs) plus
 # libopus (master stream-encode) + certs (TLS media sources) + the ondaire binary.
-FROM ghcr.io/devgianlu/go-librespot:v0.7.3
+FROM ghcr.io/devgianlu/go-librespot:v0.10.8
 RUN apk add --no-cache opus ca-certificates
 COPY --from=pick /ondaire /usr/local/bin/ondaire
 

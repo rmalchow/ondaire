@@ -1,0 +1,62 @@
+# Release on a version tag (vX.Y.Z), Forgejo Actions. Builds the linux/amd64 and linux/arm64 tarballs
+# (each holds ./ondaire, as the site's install steps expect), writes SHA256SUMS, and creates the
+# Forgejo release with them attached. The release notes are the commits since the previous v* tag.
+#
+# Uses the job's own token (github.token, which Forgejo Actions provides as GITHUB_TOKEN); it needs
+# write access to releases on this repo.
+name: release
+on:
+  push:
+    tags: ["v*.*.*"]
+
+env:
+  CGO_ENABLED: "0"
+  GOTOOLCHAIN: local
+  GOFLAGS: -buildvcs=false
+
+jobs:
+  release:
+    runs-on: docker
+    container: { image: "git.rand0m.me/share/ci-go:latest" }
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+
+      - name: Web build (embedded into the binary)
+        run: cd web && npm ci --no-audit --no-fund && npm run build
+
+      - name: Tarballs and checksums
+        run: |
+          set -eu
+          ver="${GITHUB_REF_NAME}"
+          rm -rf dist && mkdir dist
+          for arch in amd64 arm64; do
+            d="$(mktemp -d)"
+            GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$ver" -o "$d/ondaire" ./cmd/ondaire
+            chmod 755 "$d/ondaire"
+            tar -C "$d" -czf "dist/ondaire-linux-$arch.tar.gz" ondaire
+            rm -rf "$d"
+          done
+          (cd dist && sha256sum ondaire-linux-*.tar.gz > SHA256SUMS)
+          ls -l dist/
+
+      - name: Create the release and attach the tarballs
+        env:
+          TOKEN: ${{ github.token }}
+          API: https://git.rand0m.me/api/v1/repos/${{ github.repository }}
+        run: |
+          set -eu
+          tag="$GITHUB_REF_NAME"
+          prev="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -1 || true)"
+          if [ -n "$prev" ]; then range="$prev..$tag"; else range="$tag"; fi
+          notes="$(printf '## %s\n\nChanges since %s:\n\n%s\n\nVerify with SHA256SUMS. Unpack the tarball for your architecture and run ./ondaire.\n' \
+            "$tag" "${prev:-the first release}" "$(git log --no-merges --format='- %s' "$range")")"
+          body="$(jq -n --arg tag "$tag" --arg name "Ondaire $tag" --arg body "$notes" \
+            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}')"
+          id="$(curl -fsS -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
+            -d "$body" "$API/releases" | jq -r .id)"
+          for f in dist/*; do
+            curl -fsS -X POST -H "Authorization: token $TOKEN" -F "attachment=@$f" \
+              "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null
+          done
+          echo "released $tag with $(ls dist | wc -l) assets"

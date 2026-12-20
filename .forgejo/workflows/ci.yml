@@ -103,7 +103,6 @@ jobs:
           cp -r /opt/ondaire-deps/managed_components /opt/ondaire-deps/dependencies.lock esp32/
           mkdir -p esp32/out
       - name: Build esp32s3-supermini
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -116,7 +115,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-zero
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -129,7 +127,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-amped-plus
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -142,7 +139,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-hifi
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -155,7 +151,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-amped
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -168,7 +163,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-loud
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -181,7 +175,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-hifi-plus
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -194,7 +187,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-louder
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -207,7 +199,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-louder-plus
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null
@@ -220,7 +211,6 @@ jobs:
           cp "build-$b/ondaire-fw-$b.bin" "out/ondaire-fw-$b.bin"
           cp "build-$b/ondaire-node.bin" "out/ondaire-app-$b.bin"
       - name: Build esp32s3-loud-plus
-        continue-on-error: true   # a board that does not build is left out; the flasher shows it as not built
         run: |
           set -eu
           . "$IDF_PATH/export.sh" >/dev/null

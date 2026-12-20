@@ -32,9 +32,13 @@ curl -fsS -u "$REG_USER:$REG_TOKEN" -o "$tmp/manifest.json" "$(pkg_url "$project
 info "manifest found: $(jq -r '.files | length' "$tmp/manifest.json") files, $(jq -r '.images | length' "$tmp/manifest.json") images"
 
 step "3/6 status: main's checks passed for this commit"
-state=$(curl -fsS -H "$auth_api" "$api/commits/$commit/status" | jq -r .state)
-[ "$state" = success ] || die "commit status is '$state', not success"
-info "state: success"
+# Only the CI contexts count: this job's own status (release / ...) is pending while it runs and
+# failed on an earlier attempt, so the combined state would never be success.
+statuses=$(curl -fsS -H "$auth_api" "$api/commits/$commit/status" | jq -c '[.statuses[] | select(.context | startswith("release /") | not)]')
+ci_total=$(printf '%s' "$statuses" | jq 'length')
+ci_bad=$(printf '%s' "$statuses" | jq '[.[] | select(.status != "success")] | length')
+[ "$ci_total" -gt 0 ] && [ "$ci_bad" -eq 0 ] || die "CI statuses for $commit: $ci_total checks, $ci_bad not success"
+info "CI: $ci_total checks, all success"
 
 login_all
 

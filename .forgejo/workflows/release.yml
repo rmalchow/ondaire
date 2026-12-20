@@ -1,70 +1,44 @@
-# Release on a version tag (vX.Y.Z), Forgejo Actions. Builds the linux/amd64 and linux/arm64 tarballs
-# (each holds ./ondaire, as the site's install steps expect), writes SHA256SUMS, and creates the
-# Forgejo release with them attached. The release notes are the commits since the previous v* tag.
+# Release on a tag. Promotes the staged build of the tagged commit; it never builds.
 #
-# Authenticates to the Forgejo API with org secret RELEASE_TOKEN on "share": a token of the share-ci-bot
-# account with repository write (releases). The job's own token is not used: it cannot write here.
+# The main build (ci.yml, job "images") has already pushed the images as <sha8>, and the files and manifest.json to
+# the package registry under ondaire/<sha8>/. This job checks the tagged commit and moves that build to its version
+# name. The checks and the copy steps are in scripts/release/promote.sh, which prints numbered steps for the log.
+#
+# Pre-release tags (v1.2.3-rc1) start the run too, so they fail at step 1 with a clear message and publish nothing.
+#
+# Secrets and variables (org level on "share"):
+#   vars.REGISTRY_USER, secrets.REGISTRY_TOKEN   packages and images (share-ci-bot)
+#   secrets.RELEASE_TOKEN                        repo write, to create the release and attach files
+#   vars.HARBOR_USER, secrets.HARBOR_PASSWORD    Harbor's public project
 name: release
 on:
   push:
-    tags: ["v*.*.*"]
-
-env:
-  CGO_ENABLED: "0"
-  GOTOOLCHAIN: local
-  GOFLAGS: -buildvcs=false
+    tags: ["v*"]
 
 jobs:
-  release:
+  promote:
+    name: Promote a tagged build to a release
     runs-on: docker
-    container: { image: "git.rand0m.me/share/ci-go:latest" }
+    container: { image: "git.rand0m.me/share/ci-build:latest" }   # jq, git, docker with buildx
     steps:
-      - uses: actions/checkout@v4
+      - name: "Check out the tag (full history, for the main check)"
+        uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-
-      - name: Web build (embedded into the binary)
-        run: cd web && npm ci --no-audit --no-fund && npm run build
-
-      - name: Only plain release tags publish
-        run: |
-          # A pre-release tag (v1.2.3-rc1) fails here on purpose: later steps do not run, nothing is published.
-          echo "$GITHUB_REF_NAME" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$' \
-            || { echo "tag $GITHUB_REF_NAME is not vX.Y.Z; not publishing"; exit 1; }
-
-      - name: Tarballs and checksums
-        run: |
-          set -eu
-          ver="${GITHUB_REF_NAME}"
-          rm -rf dist && mkdir dist
-          for arch in amd64 arm64; do
-            d="$(mktemp -d)"
-            GOOS=linux GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$ver" -o "$d/ondaire" ./cmd/ondaire
-            chmod 755 "$d/ondaire"
-            tar -C "$d" -czf "dist/ondaire-linux-$arch.tar.gz" ondaire
-            rm -rf "$d"
-          done
-          (cd dist && sha256sum ondaire-linux-*.tar.gz > SHA256SUMS)
-          ls -l dist/
-
-      - name: Create the release and attach the tarballs
+      - name: "Log in to git.rand0m.me and Harbor"
         env:
-          TOKEN: ${{ secrets.RELEASE_TOKEN }}
-          API: https://git.rand0m.me/api/v1/repos/${{ github.repository }}
+          REGISTRY_USER: ${{ vars.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          HARBOR_USER: ${{ vars.HARBOR_USER }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
         run: |
           set -eu
-          if [ -z "$TOKEN" ]; then echo "missing org secret RELEASE_TOKEN on share"; exit 1; fi
-          tag="$GITHUB_REF_NAME"
-          prev="$(git tag --list 'v*' --sort=-v:refname | grep -vx "$tag" | head -1 || true)"
-          if [ -n "$prev" ]; then range="$prev..$tag"; else range="$tag"; fi
-          notes="$(printf '## %s\n\nChanges since %s:\n\n%s\n\nVerify with SHA256SUMS. Unpack the tarball for your architecture and run ./ondaire.\n' \
-            "$tag" "${prev:-the first release}" "$(git log --no-merges --format='- %s' "$range")")"
-          body="$(jq -n --arg tag "$tag" --arg name "Ondaire $tag" --arg body "$notes" \
-            '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}')"
-          resp="$(curl -fsS -X POST -H "Authorization: token $TOKEN" -H 'Content-Type: application/json' \
-            -d "$body" "$API/releases")"
-          id="$(printf '%s' "$resp" | jq -er .id)"
-          for f in dist/*; do
-            curl -fsS -X POST -H "Authorization: token $TOKEN" -F "attachment=@$f" \
-              "$API/releases/$id/assets?name=$(basename "$f")" >/dev/null
-          done
-          echo "released $tag with $(ls dist | wc -l) assets"
+          echo "$REGISTRY_TOKEN" | docker login git.rand0m.me -u "$REGISTRY_USER" --password-stdin
+          echo "$HARBOR_PASSWORD" | docker login harbor.rand0m.me -u "$HARBOR_USER" --password-stdin
+      - name: "Promote ${{ github.ref_name }}: checks 1-5, then images, files and the release"
+        env:
+          REG_USER: ${{ vars.REGISTRY_USER }}
+          REG_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+          RELEASE_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+          HARBOR_USER: ${{ vars.HARBOR_USER }}
+          HARBOR_PASSWORD: ${{ secrets.HARBOR_PASSWORD }}
+        run: sh scripts/release/promote.sh ondaire "$GITHUB_REF_NAME"

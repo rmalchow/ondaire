@@ -63,7 +63,7 @@ jobs:
         with:
           name: bin
           path: bin/
-          retention-days: 7
+          retention-days: 1   # only passes files to the images job; the staged build lives in the registries
 
   host-test:
     runs-on: docker
@@ -88,12 +88,15 @@ jobs:
           ./scripts/e2e.sh
 
   images:
+    name: Build and stage main
     if: github.ref == 'refs/heads/main'
     needs: [check, host-test]
     runs-on: ubuntu-latest   # = git.rand0m.me/share/ci-build (docker + buildx; the host daemon builds)
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v3
+      - name: Check out
+        uses: actions/checkout@v4
+      - name: Get the binaries from the checks
+        uses: actions/download-artifact@v3
         with: { name: bin, path: bin/ }
       - name: Log in to git.rand0m.me
         env:
@@ -113,30 +116,46 @@ jobs:
         run: |
           docker run --privileged --rm tonistiigi/binfmt --install arm64
           docker buildx create --name "ondaire-${{ github.run_id }}"
-      - name: ondaire
+      - name: "1/4 Image ondaire (short-hash tag on git.rand0m.me and Harbor)"
         run: |
           set -eu
           img=git.rand0m.me/share/ondaire
           docker buildx build --builder "ondaire-${{ github.run_id }}" --platform linux/amd64,linux/arm64 \
-            -f docker/Dockerfile -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" --push .
-          # Same manifests, copied to Harbor (public project); no rebuild.
-          docker buildx imagetools create -t "harbor.rand0m.me/public/ondaire:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire:main" "$img:${GITHUB_SHA:0:8}"
-      - name: ondaire-site (with the binaries as downloads; firmware only comes with releases)
+            -f docker/Dockerfile --push \
+            -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" \
+            -t "harbor.rand0m.me/public/ondaire:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire:main" .
+      - name: "2/4 Tarballs of the binaries (ondaire-linux-<arch>.tar.gz, SHA256SUMS)"
+        run: |
+          set -eu
+          rm -rf dist && mkdir dist
+          for b in bin/ondaire-linux-*; do
+            arch=${b#bin/ondaire-linux-}
+            t=$(mktemp -d); cp "$b" "$t/ondaire"; chmod 755 "$t/ondaire"
+            tar -C "$t" -czf "dist/ondaire-linux-$arch.tar.gz" ondaire; rm -rf "$t"
+          done
+          (cd dist && sha256sum ondaire-linux-*.tar.gz > SHA256SUMS)
+          ls -l dist
+      - name: "3/4 Image ondaire-site (serves the tarballs and the install scripts)"
         run: |
           set -eu
           img=git.rand0m.me/share/ondaire-site
           mkdir -p site/src/assets/downloads
-          for b in bin/ondaire-linux-*; do
-            t=$(mktemp -d); cp "$b" "$t/ondaire"; chmod +x "$t/ondaire"
-            tar -czf "site/src/assets/downloads/$(basename "$b").tar.gz" -C "$t" ondaire; rm -rf "$t"
-          done
+          cp dist/*.tar.gz site/src/assets/downloads/
           cp scripts/get.sh site/get.sh
           cp scripts/ondaire-hacs.sh site/ondaire-hacs.sh
           sde=$(git log -1 --format=%ct)
           docker buildx build --builder "ondaire-${{ github.run_id }}" --platform linux/amd64,linux/arm64 \
             --build-arg VER="${GITHUB_SHA:0:8}" --build-arg SOURCE_DATE_EPOCH="$sde" \
-            -f site/Dockerfile -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" --push site
-          docker buildx imagetools create -t "harbor.rand0m.me/public/ondaire-site:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire-site:main" "$img:${GITHUB_SHA:0:8}"
+            -f site/Dockerfile --push \
+            -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" \
+            -t "harbor.rand0m.me/public/ondaire-site:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire-site:main" site
+      - name: "4/4 Stage the build for release (files, image digests, manifest.json)"
+        env:
+          REG_USER: ${{ vars.REGISTRY_USER }}
+          REG_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          sh scripts/release/stage.sh ondaire dist \
+            git.rand0m.me/share/ondaire:${GITHUB_SHA:0:8} git.rand0m.me/share/ondaire-site:${GITHUB_SHA:0:8}
       - name: Remove the builder
         if: always()
         run: docker buildx rm "ondaire-${{ github.run_id }}" >/dev/null 2>&1 || true

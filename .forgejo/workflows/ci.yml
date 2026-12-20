@@ -124,23 +124,27 @@ jobs:
             -f docker/Dockerfile --push \
             -t "$img:${GITHUB_SHA:0:8}" -t "$img:main" \
             -t "harbor.rand0m.me/public/ondaire:${GITHUB_SHA:0:8}" -t "harbor.rand0m.me/public/ondaire:main" .
-      - name: "2/4 Tarballs of the binaries (ondaire-linux-<arch>.tar.gz, SHA256SUMS)"
+      - name: "2/4 Release files: binary tarballs, Home Assistant zip, SHA256SUMS"
         run: |
           set -eu
+          root=$PWD
           rm -rf dist && mkdir dist
           for b in bin/ondaire-linux-*; do
             arch=${b#bin/ondaire-linux-}
             t=$(mktemp -d); cp "$b" "$t/ondaire"; chmod 755 "$t/ondaire"
             tar -C "$t" -czf "dist/ondaire-linux-$arch.tar.gz" ondaire; rm -rf "$t"
           done
-          (cd dist && sha256sum ondaire-linux-*.tar.gz > SHA256SUMS)
+          # The Home Assistant zip holds only the ondaire/ folder: it unpacks into <config>/custom_components/.
+          (cd integrations/homeassistant/custom_components && zip -qr "$root/dist/ondaire-hacs.zip" ondaire -x '*/__pycache__/*')
+          (cd dist && sha256sum ondaire-hacs.zip > ondaire-hacs.zip.sha256)
+          (cd dist && sha256sum ondaire-linux-*.tar.gz ondaire-hacs.zip > SHA256SUMS)
           ls -l dist
       - name: "3/4 Image ondaire-site (serves the tarballs and the install scripts)"
         run: |
           set -eu
           img=git.rand0m.me/share/ondaire-site
           mkdir -p site/src/assets/downloads
-          cp dist/*.tar.gz site/src/assets/downloads/
+          cp dist/*.tar.gz dist/ondaire-hacs.zip dist/ondaire-hacs.zip.sha256 site/src/assets/downloads/
           cp scripts/get.sh site/get.sh
           cp scripts/ondaire-hacs.sh site/ondaire-hacs.sh
           sde=$(git log -1 --format=%ct)
